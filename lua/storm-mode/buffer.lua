@@ -45,7 +45,7 @@ local pending_hunks = {}
 ---@type table<integer, table>
 local attach_token = {}
 ---Buffer options and mappings replaced by set_mode, restored by unset_mode
----@type table<integer, {indentexpr: string, indentkeys: string, omnifunc: string, mapped_k: boolean, tabstop?: integer, shiftwidth?: integer}>
+---@type table<integer, {indentexpr: string, tagfunc: string, mapped: string[][], tabstop?: integer, shiftwidth?: integer}>
 local saved_settings = {}
 ---Last cursor position sent with `point`
 ---@type table<integer, integer>
@@ -148,22 +148,31 @@ end
 ---@return string
 local function read_buffer(bufnr) return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), '\n') .. '\n' end
 
+---Whether `lhs` is mapped in the buffer or globally. A global mapping with the
+---description `default_desc` is one of Neovim's defaults, which storm-mode may
+---replace in its buffers (e.g. i_CTRL-S for LSP signature help).
 ---@param bufnr integer
 ---@param mode string
 ---@param lhs string
+---@param default_desc? string
 ---@return boolean
-local function has_buf_or_global_keymap(bufnr, mode, lhs)
-    local normalized = vim.keymap.set and vim.keycode(lhs) or lhs
-
+local function has_buf_or_global_keymap(bufnr, mode, lhs, default_desc)
+    local key = vim.keycode(lhs)
     for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, mode)) do
-        if map.lhs == lhs or map.lhs == normalized then return true end
+        if vim.keycode(map.lhs) == key then return true end
     end
-
     for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
-        if map.lhs == lhs or map.lhs == normalized then return true end
+        if vim.keycode(map.lhs) == key and (default_desc == nil or map.desc ~= default_desc) then return true end
     end
-
     return false
+end
+
+---Map `lhs` in a storm-mode buffer unless it's already mapped
+---@return boolean mapped
+local function map_unless_mapped(bufnr, mode, lhs, rhs, desc, default_desc)
+    if has_buf_or_global_keymap(bufnr, mode, lhs, default_desc) then return false end
+    vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
+    return true
 end
 
 ---nvim_buf_get_text that accepts the end-of-buffer position (line_count, 0)
@@ -338,23 +347,45 @@ function M.set_mode(bufnr)
             group = augroup,
             callback = function() schedule_check(bufnr) end,
         }),
+        -- <C-y> on a function adds the ()
+        vim.api.nvim_create_autocmd('CompleteDone', {
+            buffer = bufnr,
+            group = augroup,
+            callback = function() require('storm-mode.complete').on_complete_done() end,
+        }),
     }
 
-    local saved = { indentexpr = bo.indentexpr, indentkeys = bo.indentkeys, omnifunc = bo.omnifunc }
+    local saved = {
+        indentexpr = bo.indentexpr,
+        tagfunc = bo.tagfunc,
+        mapped = {},
+    }
     if Config.indent_width then
         saved.tabstop, saved.shiftwidth = indent.tabstop, indent.shiftwidth
     end
     bo.indentexpr = "v:lua.require'storm-mode.buffer'.indentexpr()"
-    bo.indentkeys = '0},0),0],o,O,!^F'
-    bo.omnifunc = "v:lua.require'storm-mode.complete'.omnifunc"
-    -- Like Neovim's LSP client: K shows documentation unless K is already mapped
-    if not has_buf_or_global_keymap(bufnr, 'n', 'K') then
-        vim.keymap.set('n', 'K', '<Plug>(storm-doc-hover)', {
-            buffer = bufnr,
-            desc = 'Storm: documentation for the name under the cursor',
-        })
-        saved.mapped_k = true
+    bo.tagfunc = "v:lua.require'storm-mode.definition'.tagfunc"
+    -- Like Neovim's LSP client, unless the keys are already mapped: K shows
+    -- documentation, gd goes to the definition, i_CTRL-S shows signatures
+    for _, map in ipairs({
+        { 'n', 'K', '<Plug>(storm-doc-hover)', 'Storm: documentation for the name under the cursor' },
+        { 'n', 'gd', '<Plug>(storm-definition)', 'Storm: go to the definition' },
+        {
+            'i',
+            '<C-s>',
+            '<Plug>(storm-signature)',
+            'Storm: signatures of the function being called',
+            'vim.lsp.buf.signature_help()',
+        },
+    }) do
+        if map_unless_mapped(bufnr, map[1], map[2], map[3], map[4], map[5]) then
+            table.insert(saved.mapped, { map[1], map[2] })
+        end
     end
+    -- Storm names for CTRL-N and 'autocomplete' (first: 'autocomplete' gives
+    -- earlier sources more time)
+    local source = require('storm-mode.complete').SOURCE
+    vim.api.nvim_buf_call(bufnr, function() vim.opt_local.complete:prepend(source) end)
     saved_settings[bufnr] = saved
 
     local sbufnr = next_sbufnr
@@ -398,11 +429,17 @@ function M.unset_mode(bufnr)
     local saved = saved_settings[bufnr]
     if saved and vim.api.nvim_buf_is_valid(bufnr) then
         local bo = vim.bo[bufnr]
-        bo.indentexpr, bo.indentkeys, bo.omnifunc = saved.indentexpr, saved.indentkeys, saved.omnifunc
+        bo.indentexpr = saved.indentexpr
+        bo.tagfunc = saved.tagfunc
         if saved.tabstop then
             bo.tabstop, bo.shiftwidth = saved.tabstop, saved.shiftwidth
         end
-        if saved.mapped_k then pcall(vim.keymap.del, 'n', 'K', { buffer = bufnr }) end
+        for _, map in ipairs(saved.mapped) do
+            pcall(vim.keymap.del, map[1], map[2], { buffer = bufnr })
+        end
+        -- Only storm-mode's source: other changes to 'complete' stay
+        local source = require('storm-mode.complete').SOURCE
+        vim.api.nvim_buf_call(bufnr, function() vim.opt_local.complete:remove(source) end)
         vim.api.nvim_buf_clear_namespace(bufnr, ns_id, 0, -1)
     end
     saved_settings[bufnr] = nil

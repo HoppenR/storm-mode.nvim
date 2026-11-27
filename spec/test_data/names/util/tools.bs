@@ -1,0 +1,3 @@
+Str shout(Str text) {
+	text + "!";
+}

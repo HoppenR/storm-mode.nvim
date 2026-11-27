@@ -8,11 +8,9 @@ local sym = require('storm-mode.sym').literal
 
 local REPL_TIMEOUT_MS = 5000
 
----REPLs reported by the running Storm process, default first
----@type string[]?
-local repls
-
-Lsp.on_start(function() repls = nil end)
+---The REPL that is used: Basic Storm's. Storm keeps one per language for the
+---whole process, shared by all evaluations (:Storm eval and the REPL buffer).
+M.REPL = 'bs'
 
 ---File name of a buffer, or nil for buffers without a file
 ---@param bufnr integer
@@ -23,14 +21,21 @@ local function file_name(bufnr)
     return name
 end
 
----Available REPLs, default first
+---REPLs the running Storm process offers: one per language package with a REPL
 ---@return string[]
 function M.repls()
-    if repls == nil then
-        local reply = Lsp.request_sync({ sym 'repl-available' }, REPL_TIMEOUT_MS)
-        if reply ~= nil then repls = vim.tbl_filter(function(r) return type(r) == 'string' end, reply) end
+    local reply = Lsp.request_sync({ sym 'repl-available' }, REPL_TIMEOUT_MS)
+    return vim.tbl_filter(function(r) return type(r) == 'string' end, reply or {})
+end
+
+---`:Storm repl list`: show the REPLs of the running Storm (storm-mode uses M.REPL)
+function M.list_repls()
+    if not Lsp.is_running() then
+        Output.notify('not running, see :Storm start', vim.log.levels.WARN)
+        return
     end
-    return repls or {}
+    local names = vim.tbl_map(function(name) return ("'%s'"):format(name) end, M.repls())
+    Output.notify('REPLs: ' .. (#names > 0 and table.concat(names, ', ') or 'none'))
 end
 
 ---Show the result of `repl-eval` (or `run`): (result) or (nil error)
@@ -44,34 +49,67 @@ local function on_result(args)
     end
 end
 
----Evaluate an expression in the default REPL (prompts if `expr` is empty)
+---@class storm-mode.interactive.evaluate_opts
+---@field bufnr? integer storm-mode buffer whose package names are looked up in
+---@field on_output fun(chunk: string) output printed while evaluating
+---@field on_done fun(result: string?, err: string?) the result, or an error
+
+---Evaluate `expr` in Storm's REPL
+---@param expr string
+---@param opts storm-mode.interactive.evaluate_opts
+function M.evaluate(expr, opts)
+    local file
+    if opts.bufnr and require('storm-mode.buffer').storm_id(opts.bufnr) then -- sends pending changes
+        file = file_name(opts.bufnr)
+    end
+    Lsp.capture({ sym 'repl-eval', M.REPL, expr, file or vim.NIL }, {
+        reply = true,
+        on_text = opts.on_output,
+        on_done = function(_, reply, err)
+            if reply == nil then
+                opts.on_done(nil, 'eval failed: ' .. tostring(err))
+                return
+            end
+            local result, eval_err = reply[1], reply[2]
+            if type(result) == 'string' then
+                opts.on_done(result)
+            else
+                opts.on_done(nil, type(eval_err) == 'string' and eval_err or 'eval failed')
+            end
+        end,
+    })
+end
+
+---`:Storm eval`: evaluate an expression (prompts if `expr` is empty). It's added
+---to the REPL buffer if there is one, and echoed unless that buffer is shown.
 ---@param expr? string
 function M.eval(expr)
-    local repl = M.repls()[1]
-    if repl == nil then
-        Output.notify('no REPL available in the running Storm process', vim.log.levels.ERROR)
-        return
-    end
     if expr == nil or expr == '' then
-        vim.ui.input({ prompt = repl .. '> ' }, function(input)
+        vim.ui.input({ prompt = M.REPL .. '> ' }, function(input)
             if input and input ~= '' then M.eval(input) end
         end)
         return
     end
 
-    local bufnr = vim.api.nvim_get_current_buf()
-    require('storm-mode.buffer').storm_id(bufnr) -- send pending changes
+    local Repl = require('storm-mode.repl')
+    local in_repl, shown = Repl.exists(), Repl.visible()
+    if in_repl then Repl.add_input(expr) end
     local lines = Output.stream(Output.echo)
-    Lsp.capture({ sym 'repl-eval', repl, expr, file_name(bufnr) or vim.NIL }, {
-        reply = true,
-        on_text = function(chunk) lines:push(chunk) end,
-        on_done = function(_, reply, err)
+    M.evaluate(expr, {
+        bufnr = vim.api.nvim_get_current_buf(),
+        on_output = function(chunk)
+            if in_repl then Repl.add_output(chunk) end
+            if not shown then lines:push(chunk) end
+        end,
+        on_done = function(result, err)
             lines:flush()
-            if reply == nil then
-                Output.notify('eval failed: ' .. tostring(err), vim.log.levels.ERROR)
-                return
+            if in_repl then Repl.add_result(result, err) end
+            if shown then return end
+            if result then
+                Output.echo('=> ' .. result)
+            else
+                Output.notify(err or 'eval failed', vim.log.levels.ERROR)
             end
-            on_result(reply)
         end,
     })
 end

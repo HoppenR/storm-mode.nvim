@@ -77,7 +77,11 @@ describe('interactive compilation', function()
         assert.matches('%-I demo .*spec/test_data/demo/', args)
     end)
 
-    it('lists REPLs', function() assert.are.same('bs', Interactive.repls()[1]) end)
+    it(':Storm repl list shows the REPLs of the running Storm', function()
+        assert.are.same('bs', Interactive.repls()[1])
+        vim.cmd.Storm({ 'repl', 'list' })
+        assert.is_true(out.wait_for("Storm: REPLs: 'bs'"))
+    end)
 
     it(':Storm eval shows the result', function()
         vim.cmd.Storm({ 'eval', '1 + 2' })

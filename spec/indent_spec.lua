@@ -60,6 +60,20 @@ describe('indentation', function()
         assert.are.equal('        "b";', vim.api.nvim_buf_get_lines(bufnr, 9, 10, false)[1])
     end)
 
+    it("doesn't ask Storm while typing a : (Neovim's default 'indentkeys')", function()
+        local Buffer = require('storm-mode.buffer')
+        local indentexpr, calls = Buffer.indentexpr, 0
+        Buffer.indentexpr = function(...)
+            calls = calls + 1
+            return indentexpr(...)
+        end
+        finally(function() Buffer.indentexpr = indentexpr end)
+        -- `:` re-indents only after a C label or case; Storm uses it in names
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        vim.api.nvim_feedkeys(vim.keycode('Ause core:io; x = a ? b : c<Esc>'), 'xt', false)
+        assert.are.equal(0, calls)
+    end)
+
     it('keeps the indentation when Storm does not answer', function()
         local request_stub = stub(Lsp, 'request_sync').returns(nil, 'timeout')
         vim.api.nvim_buf_set_lines(bufnr, 1, 2, false, { '  return lhs + rhs;' })

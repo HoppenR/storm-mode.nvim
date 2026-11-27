@@ -36,12 +36,12 @@ describe('storm-mode', function()
         assert.are.equal(before + 1, Buffer._debug_state(bufnr).last_edit_id)
     end)
 
-    it('sets indentexpr, omnifunc and K, and restores them when unset', function()
+    it('sets indentexpr and K, and restores them when unset', function()
         vim.bo[bufnr].indentexpr = 'old_indent()'
         vim.bo[bufnr].omnifunc = 'old_omni'
         Buffer.set_mode(bufnr)
         assert.matches('storm%-mode%.buffer', vim.bo[bufnr].indentexpr)
-        assert.matches('storm%-mode%.complete', vim.bo[bufnr].omnifunc)
+        assert.are.equal('old_omni', vim.bo[bufnr].omnifunc, "'omnifunc' isn't used")
         assert.are.equal('<Plug>(storm-doc-hover)', vim.fn.maparg('K', 'n'))
 
         Buffer.apply_colors(Buffer.storm_id(bufnr), { { 3, sym 'type-name' } }, 0, 0)
@@ -55,6 +55,67 @@ describe('storm-mode', function()
         assert.are.equal('', vim.fn.maparg('K', 'n'))
         assert.are.same({}, vim.api.nvim_buf_get_extmarks(bufnr, colors_ns, 0, -1, {}), 'colors are removed')
         assert.stub(lsp_send_stub).was_called_with(match.is_messagetype(sym 'close'))
+    end)
+
+    it('sets tagfunc, gd and i_CTRL-S, and restores them when unset', function()
+        vim.bo[bufnr].tagfunc = 'old_tags'
+        Buffer.set_mode(bufnr)
+        assert.matches('storm%-mode%.definition', vim.bo[bufnr].tagfunc)
+        assert.are.equal('<Plug>(storm-definition)', vim.fn.maparg('gd', 'n'))
+        assert.are.equal('<Plug>(storm-signature)', vim.fn.maparg('<C-s>', 'i'), "replaces Neovim's default")
+        Buffer.unset_mode(bufnr)
+        assert.are.equal('old_tags', vim.bo[bufnr].tagfunc)
+        assert.are.equal('', vim.fn.maparg('gd', 'n'))
+        local default = vim.fn.maparg('<C-s>', 'i', false, true)
+        assert.are.equal('vim.lsp.buf.signature_help()', default.desc, "Neovim's default is back")
+    end)
+
+    it('does not override gd and i_CTRL-S mappings the user has', function()
+        local default = vim.fn.maparg('<C-S>', 'i', false, true) -- Neovim's, put back below
+        vim.keymap.set('n', 'gd', '<Nop>', { buffer = bufnr })
+        vim.keymap.set('i', '<C-S>', '<Nop>') -- global, and written differently
+        Buffer.set_mode(bufnr)
+        assert.are.equal('<Nop>', vim.fn.maparg('gd', 'n'))
+        assert.are.equal('<Nop>', vim.fn.maparg('<C-s>', 'i'))
+        Buffer.unset_mode(bufnr)
+        assert.are.equal('<Nop>', vim.fn.maparg('gd', 'n'))
+        vim.keymap.del('i', '<C-S>')
+        if not vim.tbl_isempty(default) then vim.fn.mapset(default) end
+    end)
+
+    it("adds its 'complete' source first, and removes only that", function()
+        local source = require('storm-mode.complete').SOURCE
+        vim.bo[bufnr].complete = '.,w'
+        Buffer.set_mode(bufnr)
+        assert.are.equal(source .. ',.,w', vim.bo[bufnr].complete)
+        vim.bo[bufnr].complete = vim.bo[bufnr].complete .. ',b' -- changed meanwhile
+        Buffer.unset_mode(bufnr)
+        assert.are.equal('.,w,b', vim.bo[bufnr].complete)
+    end)
+
+    it("leaves an o in the user's 'complete' alone", function()
+        local source = require('storm-mode.complete').SOURCE
+        vim.bo[bufnr].complete = '.,o^5,w'
+        Buffer.set_mode(bufnr)
+        assert.are.equal(source .. ',.,o^5,w', vim.bo[bufnr].complete)
+        Buffer.unset_mode(bufnr)
+        assert.are.equal('.,o^5,w', vim.bo[bufnr].complete)
+    end)
+
+    it('the complete source waits for autocomplete_min_chars', function()
+        finally(function() require('storm-mode').setup({ autocomplete_min_chars = 1 }) end)
+        local Complete = require('storm-mode.complete')
+        -- "x = core": the word before the cursor is what has been typed of it
+        vim.api.nvim_buf_set_lines(bufnr, 0, 1, false, { 'x = core' })
+        local function start(fn, col)
+            vim.api.nvim_win_set_cursor(0, { 1, col })
+            return fn(1, '')
+        end
+        assert.are.equal(-3, start(Complete.source, 4), 'nothing typed yet: cancelled silently')
+        assert.are.equal(4, start(Complete.source, 5), 'from 1 character on by default')
+        require('storm-mode').setup({ autocomplete_min_chars = 3 })
+        assert.are.equal(-3, start(Complete.source, 6))
+        assert.are.equal(4, start(Complete.source, 7))
     end)
 
     it('does not override a K mapping the user already has', function()

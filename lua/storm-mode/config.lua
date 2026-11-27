@@ -8,6 +8,7 @@ local M = {}
 ---@field include storm-mode.config.include[]
 ---@field diagnostics boolean
 ---@field indent_width integer|false
+---@field autocomplete_min_chars integer
 
 ---@class storm-mode.config.include
 ---@field path string directory containing the package
@@ -40,6 +41,7 @@ local default_options = {
     include = {},
     diagnostics = true,
     indent_width = 4,
+    autocomplete_min_chars = 1,
 }
 
 ---@type storm-mode.config?
@@ -53,6 +55,12 @@ function M.configure(opts)
     vim.validate('root', opts.root, 'string', true)
     vim.validate('include', opts.include, 'table', true)
     vim.validate('diagnostics', opts.diagnostics, 'boolean', true)
+    vim.validate(
+        'autocomplete_min_chars',
+        opts.autocomplete_min_chars,
+        function(v) return v == nil or (type(v) == 'number' and v >= 0 and v % 1 == 0) end,
+        'a non-negative integer'
+    )
     vim.validate(
         'indent_width',
         opts.indent_width,

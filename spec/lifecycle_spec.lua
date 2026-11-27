@@ -77,6 +77,28 @@ describe('Storm lifecycle', function()
         assert.is_true(wait_colors())
     end)
 
+    it('status() matches the StormStarted and StormStopped events (for a statusline)', function()
+        local seen = {}
+        local group = vim.api.nvim_create_augroup('StormTestStatus', { clear = true })
+        vim.api.nvim_create_autocmd('User', {
+            group = group,
+            pattern = { 'StormStarted', 'StormStopped' },
+            callback = function(args) table.insert(seen, { args.match, require('storm-mode').status() }) end,
+        })
+        assert.are.equal('running', require('storm-mode').status())
+        vim.cmd.Storm('restart')
+        assert.is_true(wait(function() return #seen == 2 end))
+        vim.cmd.Storm('quit')
+        assert.is_true(wait(function() return #seen == 3 end))
+        vim.api.nvim_del_augroup_by_id(group)
+        assert.are.same({
+            { 'StormStopped', 'stopped' },
+            { 'StormStarted', 'running' },
+            { 'StormStopped', 'stopped' },
+        }, seen, 'each change once')
+        assert.are.equal('stopped', require('storm-mode').status())
+    end)
+
     it('fires User StormStarted and StormStopped', function()
         local events = {}
         local group = vim.api.nvim_create_augroup('StormTestEvents', { clear = true })

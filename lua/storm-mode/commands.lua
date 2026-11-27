@@ -55,6 +55,20 @@ local subcommand_tbl = {
         complete = complete_words({ 'enable', 'disable', 'toggle' }),
     },
     quit = { impl = function() buffer().quit() end },
+    repl = {
+        impl = function(args)
+            if args[1] == nil then
+                require('storm-mode.repl').open()
+            elseif args[1] == 'reset' and #args == 1 then
+                require('storm-mode.repl').reset()
+            elseif args[1] == 'list' and #args == 1 then
+                interactive().list_repls()
+            else
+                vim.notify('Storm: usage: :Storm repl [reset|list]', vim.log.levels.ERROR)
+            end
+        end,
+        complete = complete_words({ 'list', 'reset' }),
+    },
     restart = {
         impl = function(_, _, bang)
             -- Storm loads code from disk when it starts: save it first
@@ -182,6 +196,15 @@ plug(
     'documentation for the name under the cursor (floating window)'
 )
 plug('n', 'storm-doc', '<Cmd>Storm doc<CR>', 'documentation for the name under the cursor (split)')
+plug('n', 'storm-definition', function()
+    if not buffer().require_mode() then return end
+    require('storm-mode.definition').goto_definition()
+end, 'go to the definition of the name under the cursor')
+plug('i', 'storm-signature', function()
+    if not buffer().require_mode() then return end
+    require('storm-mode.signature').show()
+end, 'signatures of the function being called')
+plug('n', 'storm-repl', '<Cmd>Storm repl<CR>', 'open the REPL buffer')
 plug('n', 'storm-eval', '<Cmd>Storm eval<CR>', 'evaluate an expression')
 plug('x', 'storm-eval', function()
     if not buffer().require_mode() then return end

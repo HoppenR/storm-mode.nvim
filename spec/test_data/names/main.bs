@@ -1,0 +1,14 @@
+use core:io;
+use names:util;
+
+void main() {
+	greetAll();
+	Url u = cwdUrl();
+	print(shout(u.toS));
+	Int count = 1;
+	count = count + 1;
+}
+
+void greetAll() {
+	print("hi");
+}

@@ -2,11 +2,8 @@
 local M = {}
 
 local Complete = require('storm-mode.complete')
-local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local Names = require('storm-mode.names')
 
----Milliseconds to wait for Storm; it may have to compile a package first
-local TIMEOUT_MS = 3000
 local HISTORY_SIZE = 20
 local ns_id = vim.api.nvim_create_namespace('storm-mode.doc')
 
@@ -17,7 +14,7 @@ local ns_id = vim.api.nvim_create_namespace('storm-mode.doc')
 ---@field target {name?: string, file?: string, offset?: integer, nav?: 'back'|'forward'}
 
 ---@class storm-mode.doc.view
----@field history {name: string, context: string}[]
+---@field history {name: string, context: string, prefixes: string[]}[]
 ---@field index integer current entry in history
 ---@field links storm-mode.doc.link[]
 ---@field float boolean
@@ -34,15 +31,7 @@ local float
 ---@param context string
 ---@return any[]? docs one entry per match (overloads); nil on error
 ---@return string? err
-function M.query(name, context)
-    local reply, err = Lsp.request_sync({ sym 'documentation', name, context }, TIMEOUT_MS)
-    if reply == nil then return nil, err end
-    local docs = reply[1]
-    if type(docs) ~= 'table' then
-        return {} -- (documentation nil): no such name
-    end
-    return docs
-end
+function M.query(name, context) return Names.documentation(name, context) end
 
 ------------------------------------------------------------------------------
 -- Rendering
@@ -201,7 +190,7 @@ end
 local function render_view(buf)
     local view = views[buf]
     local entry = view.history[view.index]
-    local docs, err = M.query(entry.name, entry.context)
+    local docs, err = Names.docs(entry.name, entry.context, entry.prefixes)
     if docs == nil then
         vim.notify('Storm: documentation request failed: ' .. tostring(err), vim.log.levels.ERROR)
         return false
@@ -233,15 +222,16 @@ end
 ---@param buf integer
 ---@param name string
 ---@param context string
+---@param prefixes? string[] `use`d packages of the source buffer (see names.lua)
 ---@return boolean found
-local function navigate(buf, name, context)
+local function navigate(buf, name, context, prefixes)
     local view = views[buf]
     local previous = view.index
     -- Drop the forward history, keep at most HISTORY_SIZE entries
     for i = #view.history, view.index + 1, -1 do
         table.remove(view.history, i)
     end
-    table.insert(view.history, { name = name, context = context })
+    table.insert(view.history, { name = name, context = context, prefixes = prefixes or {} })
     if #view.history > HISTORY_SIZE then table.remove(view.history, 1) end
     view.index = #view.history
     if not render_view(buf) then
@@ -292,7 +282,8 @@ function M.follow_link()
             if nav then
                 go(buf, nav == 'back' and -1 or 1)
             elseif name then
-                navigate(buf, name, view.history[view.index].context)
+                local entry = view.history[view.index]
+                navigate(buf, name, entry.context, entry.prefixes)
             elseif file then
                 if vim.fn.filereadable(file) == 0 then
                     vim.notify('Storm: cannot open ' .. file, vim.log.levels.WARN)
@@ -346,7 +337,7 @@ function M.show(name, context)
     end
     local created = buf == nil
     buf = buf or new_view_buffer(false)
-    if not navigate(buf, name, context) then
+    if not navigate(buf, name, context, Names.use_prefixes(vim.api.nvim_get_current_buf())) then
         if created then vim.api.nvim_buf_delete(buf, { force = true }) end
         return
     end
@@ -374,7 +365,7 @@ function M.hover()
         return
     end
     local buf = new_view_buffer(true)
-    if not navigate(buf, name, Complete.context()) then
+    if not navigate(buf, name, Complete.context(), Names.use_prefixes(vim.api.nvim_get_current_buf())) then
         vim.api.nvim_buf_delete(buf, { force = true })
         return
     end

@@ -19,6 +19,8 @@ globals:
     args: [{ type: function }]
   after_each:
     args: [{ type: function }]
+  finally:
+    args: [{ type: function }]
   assert:
     any: true
   spy:

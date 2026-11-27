@@ -1,302 +1,263 @@
 ==============================================================================
 Introduction                                                   *storm-mode.nvim*
 
-storm-mode.nvim is a plugin for utilizing the built-in LSP features in the
-Storm compiler. It gives you syntax highlighting, indentation, name
-completion, documentation for all the languages in Storm, and lets you
-evaluate, run and reload code in a running Storm process.
+storm-mode.nvim uses the language server in the Storm compiler for syntax
+highlighting, indentation, completion, documentation and errors in all of
+Storm's languages, and to evaluate, run and reload code in a running Storm.
 
 Getting started:
-  1. Download the Storm compiler. You can do this either from the Debian or
-     Ubuntu package repositories. Alternatively a binary release is available
-     at https://storm-lang.org/Downloads/index.html
+  1. Install Storm: https://storm-lang.org/Downloads/index.html, or the
+     `storm-lang` package of your distribution (0.8.2 or newer).
+  2. If Storm isn't in `/usr/bin/storm` and `/usr/lib/storm/`, tell
+     storm-mode where it is, see |storm-mode.config|.
+  3. Run `:checkhealth storm-mode`.
+  4. Open a Storm file and run `:Storm start`, see |storm-mode.commands|.
 
-  2. Make sure the plugin is being loaded in your config. If you downloaded
-     the binary release manually you will have to call the setup function and
-     provide the location of those files. See |storm-mode.config| for examples
-     and a list of all the options.
-
-  3. Run `:checkhealth storm-mode` to look for errors in your configuration.
-
-  4. Check |storm-mode.commands| for a list of commands to use with Storm, and
-     |storm-mode.mappings| for mappings.
-
-  5. To learn more, visit https://storm-lang.org/
-
-Requires Neovim 0.11 or newer.
+Requires Neovim 0.12 or newer.
 
 
 ==============================================================================
 Setup configuration                                          *storm-mode.config*
 
-    You can set up custom paths for Storm like the following. For a full list
-    of configuration options, see |storm-mode.setup()|
 >lua
-     -- If you unpacked the .tar.gz file to /home/user1/projects/storm-lang:
-     require('storm-mode').setup({
-        compiler = '/home/user1/projects/storm-lang/storm',
-        root = '/home/user1/projects/storm-lang/root/',
-     })
-     -- Or using Lazy.nvim:
-     return {
-         'HoppenR/storm-mode.nvim',
-         opts = {
-             compiler = '/home/user1/projects/storm-lang/storm',
-             root = '/home/user1/projects/storm-lang/root/',
-         },
-     },
+    require('storm-mode').setup({
+        compiler = '/home/user1/storm/storm',
+        root = '/home/user1/storm/root/',
+    })
+    -- Or with lazy.nvim:
+    return { 'HoppenR/storm-mode.nvim', opts = { compiler = '...' } }
 <
-
 storm-mode.setup({opts})                                    *storm-mode.setup()*
-    Setup function to configure storm-mode. Optional: `:Storm` and the
-    mappings are defined without it, and the defaults below are used. This
-    function only sets the configuration values. Options take effect the
-    next time Storm starts (see `:Storm restart`). Calling it again changes
-    only the options given; `include` replaces the previous list.
-
-    Parameters: ~
-      • {opts?} (table)  Configuration options
+    Optional: without it, `:Storm` and the mappings work with the defaults.
+    Options take effect the next time Storm starts (`:Storm restart`).
+    Calling it again changes only the options given.
 
     Options: ~
-      • {compiler?}   (string)  Path to the Storm compiler
-                                Defaults to `/usr/bin/storm` (the Nix
-                                package: the flake's Storm)
-      • {root?}       (string)  Path to the Storm root directory
-                                Defaults to `/usr/lib/storm/` (the Nix
-				package: the flake's root)
-      • {include?}    (table)   Packages outside the root, as a list of
-                                `{ path = ..., package = ... }` (passed as
-                                `-I package path`). `:Storm run` needs the
-                                file to be in a package. Defaults to `{}`
+      • {compiler?} (string)  The Storm binary. Defaults to `/usr/bin/storm`
+                              (in the Nix package: the flake's Storm).
+      • {root?} (string)      Storm's root directory. Defaults to
+                              `/usr/lib/storm/` (Nix: the flake's).
+      • {include?} (table)    Packages outside the root, a list of
+                              `{ path = ..., package = ... }`, see
+                              |storm-mode.packages|. Replaces the previous
+                              list. Defaults to `{}`.
       • {diagnostics?} (boolean)
-                                Check for syntax errors after changes, see
-                                |storm-mode.errors|. Defaults to `true`
+                              Check for syntax errors while editing, see
+                              |storm-mode.errors|. Defaults to `true`.
       • {indent_width?} (integer|false)
-                                'tabstop' and 'shiftwidth' of storm-mode
-                                buffers (your |FileType| autocommands can
-                                override them; `false`: leave them alone).
-                                Defaults to `4`
-      • {highlights?} (table)   A list of highlight groups to use
-                                See |storm-mode.defaults.highlights| for a
-                                list of available keys
+                              'tabstop' and 'shiftwidth' in storm-mode
+                              buffers (|FileType| autocommands can override
+                              them; `false` leaves them alone). Defaults to 4.
+      • {autocomplete_min_chars?} (integer)
+                              Characters of a name typed before Storm names
+                              are completed, see |storm-mode.completion|.
+                              Defaults to 1.
+      • {highlights?} (table) Highlight groups for Storm's colors, see
+                              |storm-mode.defaults.highlights|.
 
                                                 *storm-mode.defaults.highlights*
     highlights: ~
-        Fields:
-          • {comment?}:   (string)  Comment highlight
-                                    Defaults to 'Comment'
-          • {delimiter?}: (string)  Delimiter highlight
-                                    Defaults to 'Delimiter'
-          • {string?}:    (string)  String highlight
-                                    Defaults to 'String'
-          • {constant?}:  (string)  Constant highlight
-                                    Defaults to 'Constant'
-          • {keyword?}:   (string)  Keyword highlight
-                                    Defaults to 'Keyword'
-          • {fn-name?}:   (string)  Function name highlight
-                                    Defaults to 'Function'
-          • {var-name?}:  (string)  Variable name highlight
-                                    Defaults to 'Identifier'
-          • {type-name?}: (string)  Type name highlight
-                                    Defaults to 'Type'
+      comment    `Comment`        keyword    `Keyword`
+      delimiter  `Delimiter`      fn-name    `Function`
+      string     `String`         var-name   `Identifier`
+      constant   `Constant`       type-name  `Type`
 
 
 ==============================================================================
 Commands                                                   *storm-mode.commands*
 
- `:Storm {command {arg?}}`
+`:Storm {command} {args}`
 
- Commands that act on the current buffer (`doc`, `eval`, `run`, `reload`,
- `errors`, `close` and `debug`) require it to be in storm-mode. Their output
- is echoed (see |:messages|); status from Storm is shown with |vim.notify()|.
-
- command       action
-------------------------------------------------------------------------------
+Commands that act on the current buffer (`doc`, `eval`, `run`, `reload`,
+`errors`, `close`, `debug`) need it to be in storm-mode. Output from Storm is
+echoed (see |:messages|); status is shown with |vim.notify()|.
 
  start         Start storm-mode for the current buffer.
-
  close         Stop storm-mode for the current buffer.
+ quit          Stop Storm, and storm-mode in all buffers.
 
- quit          Stop the compiler, stopping storm-mode for all buffers.
-
- restart       Restart the compiler. Buffers in storm-mode are opened again
-               in the new process. This also happens automatically if Storm
-               exits for some other reason and storm-mode needs it again.
- restart!      Write all modified buffers first. Storm loads code from disk
-               when it starts, so `:Storm run` afterwards runs what is in the
-               buffers.
+ restart       Restart Storm; storm-mode buffers are opened again. This also
+               happens when Storm exited and storm-mode needs it.
+ restart!      Write modified buffers first (Storm reads code from disk when
+               it starts).
 
  global [enable|disable|toggle]
-               Queries the compiler to determine whether to enable storm-mode
-               in any current buffer, as well as any future buffers (the
-               default, `enable`). `disable` stops enabling it for new
-               buffers; buffers already in storm-mode stay. This uses
-               the extension of the buffer name. Setting an autocommand to run
-               `:Storm start` on other filetypes lets you set your own rules
-               instead. Example: >lua
-               vim.api.nvim_create_autocmd('BufEnter', {
-                   pattern = '*.bs',
-                   command = ':Storm start',
-               })
+               Use storm-mode for every buffer, now and later, whose file
+               extension Storm supports (`enable`, the default). `disable`
+               stops it for new buffers. To always use it, like the Emacs
+               plugin's global mode, add to your init.lua: >lua
+               require('storm-mode').setup({ ... }) -- defines :Storm
+               vim.cmd.Storm('global')
 <
- doc {name?}   Show the documentation for {name} in a split, see
-               |storm-mode.documentation|. Without {name}, use the name under
-               the cursor. Names are completed with <Tab>.
+ doc {name?}   Documentation for {name}, or the name under the cursor, in a
+               split, see |storm-mode.documentation|. <Tab> completes names.
 
- eval {expr?}  Evaluate {expr} in Storm's default REPL (Basic Storm). Names
-               are resolved in the package of the current file. Without
-               {expr}, prompt for one. Output printed by the expression
-               and the result are echoed (see |:messages|), errors are
-               notifications.
+ eval {expr?}  Evaluate {expr} in Storm's Basic Storm REPL, with names from
+               the current file's package. Without {expr}, prompt for one.
+               The result is echoed, and added to the REPL buffer if there is
+               one (then not echoed while that buffer is shown).
+
+ repl          Open the REPL buffer, see |storm-mode.repl|.
+ repl reset    Start over with a new REPL and clear the buffer.
+ repl list     Show the REPLs the running Storm offers (one per language
+               that has one; `bs` in a standard Storm). storm-mode uses `bs`.
 
  run           Run all public functions without parameters in the current
-               file. Their results and output are echoed as they arrive.
-               Errors (e.g. type errors, which Storm finds when it compiles
-               the code) become diagnostics, see |storm-mode.errors|.
- run cursor    Run the function closest to the cursor, and echo its result.
-               Storm runs the code it has loaded: use `:Storm reload` after
-               changing it. The file must be inside a package, see the
-               `include` option in |storm-mode.setup()|.
+               file; results and output are echoed as they arrive.
+ run cursor    Run the function closest to the cursor.
+               Storm runs the code it has loaded (see `reload`), and the file
+               must be in a package (see |storm-mode.packages|). Errors found
+               while compiling become diagnostics, see |storm-mode.errors|.
 
- reload        Reload the current file in Storm, with the content of the
-               buffer. What was reloaded is shown as a notification.
+ reload        Reload the current file in Storm, with the buffer's content.
  reload package
-               Reload all files in the directory of the current file. This
-               reads the files from disk, so modified buffers in the directory
-               are written first.
+               Reload all files in the current file's directory (modified
+               buffers there are written first).
  reload {file} ...
-               Reload the given files (`%` is the current one). Files open in
-               storm-mode are reloaded with their buffer content, other
-               modified buffers are written first.
+               Reload the given files (`%` is the current one).
 
  errors        Check the current buffer for syntax errors, then put all of
-               Storm's errors (also those from `:Storm run` and
-               `:Storm reload`) in the |quickfix| list and open it. Running
-               it again replaces the list; with no errors left, the list is
-               emptied and closed. See |storm-mode.errors|.
+               Storm's errors in the |quickfix| list and open it. With no
+               errors left, the list is emptied and closed.
 
- debug {type}  Query debug information or request retransmission of data.
-               Storm's answer is echoed (kept in |:messages|; with |ui2| it can
-               be sent to the pager, it is a `list_cmd` message).
-               {type}:
-                 - tree
-                   Output debug information containing the syntax tree for the
-                   current buffer.
-                 - error
-                   Output the first syntax error in the current buffer.
-                 - content
-                   Output debug information of the contents in the current
-                   buffer.
-                 - recolor
-                   Recolor the current buffer.
-                 - uncolor
-                   Remove all syntax coloring from the current buffer.
-                 - reopen
-                   Send the current buffer to Storm again, in case it has
-                   gotten out of sync.
+ debug {type}  Ask Storm for debug information; the answer is echoed.
+                 tree      The syntax tree of the current buffer.
+                 error     The first syntax error in the current buffer.
+                 content   The buffer content as Storm has it.
+                 recolor   Color the buffer again.
+                 uncolor   Remove all colors from the buffer.
+                 reopen    Send the buffer to Storm again, if it got out of
+                           sync.
 
 
 ==============================================================================
 Features                                                   *storm-mode.features*
 
 Errors                                                       *storm-mode.errors*
-    Errors are shown as |vim.diagnostic|s, with Neovim's diagnostic
-    highlights, signs and virtual text (configure them with
-    |vim.diagnostic.config()|; `]d` and `[d` jump between them).
-      • Syntax errors: storm-mode buffers are checked after you leave insert
-        mode and after changes in normal mode, and when they are opened.
-        Storm reports the first syntax error of a file. Fixed errors
-        disappear at the next check. Turn this off with the `diagnostics`
-        option.
+    Errors are |vim.diagnostic|s (see |vim.diagnostic.config()|; `]d` and `[d`
+    jump between them).
+      • Syntax errors: storm-mode buffers are checked when opened, after
+        leaving insert mode and after changes in normal mode. Storm reports
+        the first syntax error of a file. Off with the `diagnostics` option.
       • Other errors (e.g. type errors) are found when Storm compiles code,
-        which it does lazily: by `:Storm run` and `:Storm reload`. These
-        also appear in files that are not open.
-    The |quickfix| list is only filled by `:Storm errors`.
+        which it does lazily: by `:Storm run` and `:Storm reload`. These also
+        appear in files that aren't open.
+    Only `:Storm errors` fills the |quickfix| list.
 
 Indentation                                             *storm-mode.indentation*
-    Buffers in storm-mode use Storm for 'indentexpr', so |=|, |o|, |O| and
-    typing `}`, `)` or `]` at the start of a line indent as Storm says.
-    Storm answers in levels, which are multiplied by 'shiftwidth' (4 by
-    default, see the `indent_width` option). If Storm does not answer within
-    half a second, the line keeps its indentation.
-
-Events                                                       *storm-mode.events*
-    storm-mode runs |User| autocommands:
-      StormStarted  A Storm process has started, and the storm-mode buffers
-                    have been opened in it.
-      StormStopped  The Storm process has exited. The event data has `code`,
-                    `signal` and `expected` (whether it was asked to quit).
-    Example: >lua
-    vim.api.nvim_create_autocmd('User', {
-        pattern = 'StormStopped',
-        callback = function(args)
-            if not args.data.expected then vim.cmd('Storm restart') end
-        end,
-    })
-<
+    'indentexpr' asks Storm, so |=|, |o|, |O| and the keys in 'indentkeys'
+    (e.g. `}` at the start of a line) indent as Storm says. Storm answers in
+    levels of 'shiftwidth'. If Storm doesn't answer in half a second, the
+    line keeps its indentation.
 
 Completion                                               *storm-mode.completion*
-    'omnifunc' is set in storm-mode buffers, so |i_CTRL-X_CTRL-O| completes
-    names from Storm's name tree: packages, types and functions, looked up in
-    `core` and in the package of the current file. Qualified names work too
-    (`core.St` → `core.Str`). Storm does not complete local variables.
-    Overloaded functions are shown once; their signatures are in the info
-    window.
+    |i_CTRL-N| and |i_CTRL-P| complete Storm names in storm-mode buffers, and
+    so does 'autocomplete' if you have it on. Names are packages, types and
+    functions, looked up in `core`, the current file's package and the
+    packages the file `use`s (`use core:io;` completes `Ur` to `Url`).
+    Overloads are shown once, their signatures in the info window. Storm
+    doesn't complete local variables.
 
-    Names from the current file are only known if the file is in a package
-    Storm loads: under the root, or in a directory added with the `include`
-    option of |storm-mode.setup()|. Storm opens other files in a dummy
-    package, so their own definitions do not complete (`core` and the loaded
-    packages still do). See |storm-mode.packages|.
+    Completion starts once `autocomplete_min_chars` characters of the name
+    are typed. Storm loads a package the first time it's used, which can take
+    a moment (e.g. `ui`).
+
+    Basic Storm's notation works in .bs files: `core:io:U` completes to
+    `core:io:Url`. Storm can't tell the type of a variable, so after `x.`
+    only the members every object has are offered (`x.toS`).
+
+    Accepting a function with |complete_CTRL-Y| adds `()`, with the cursor
+    inside if it takes parameters.
+
+    storm-mode adds its source first to the buffer's 'complete' (your other
+    sources stay); `:Storm close` removes it again.
 
 Project packages                                           *storm-mode.packages*
     Storm knows the packages under its root and those given with `include`.
     Other files are opened in a dummy package: their names don't complete or
     resolve, files can't see each other, and `:Storm run` can't find their
-    functions. To work on a project, make its directory a package.
-
-    Per project, with 'exrc': `vim.o.exrc = true` in your config, and a
-    `.nvim.lua` in the project (Neovim asks once to |:trust| it):
+    functions. To work on a project, make its directory a package, e.g. with
+    'exrc' and a `.nvim.lua` in the project (Neovim asks once to |:trust| it):
 >lua
-     local dir = vim.fs.dirname(debug.getinfo(1, 'S').source:sub(2))
-     require('storm-mode').setup({
-         include = { { path = dir, package = 'myproject' } },
-     })
+    local dir = vim.fs.dirname(debug.getinfo(1, 'S').source:sub(2))
+    require('storm-mode').setup({
+        include = { { path = dir, package = 'myproject' } },
+    })
 <
-    This keeps the options from your own config (`compiler`, `root`, ...).
-    Use an absolute path: `include` paths are resolved against the current
-    directory when Storm starts.
-
-    Subdirectories become subpackages (`util/` is `myproject.util`). The
-    package name must be a valid Storm name and must not clash with a
-    package in the root (`core`, `lang`, ...). `include` changes take effect
-    when Storm starts; use `:Storm restart` if it's already running.
+    The path must be absolute. Subdirectories become subpackages (`util/` is
+    `myproject.util`). The name must not clash with a package in the root
+    (`core`, `lang`, ...). Use `:Storm restart` if Storm is already running.
 
 Documentation                                         *storm-mode.documentation*
-    `K` in a storm-mode buffer shows the documentation for the name under the
-    cursor (including dots, e.g. `core.Str`) in a floating window, unless you
-    have already mapped `K`. Press `K` again to move into the window. It
-    closes when the cursor moves. `:Storm doc` shows the documentation in a
-    split instead.
+    `K` shows the documentation for the name under the cursor in a floating
+    window (unless you mapped `K`); press `K` again to move into it.
+    `:Storm doc` shows it in a split. Names are found like completion finds
+    them; local variables and members through a variable (`x.toS`) can't be.
 
     Types, members and source positions are links. In a documentation window:
       <CR>      Follow the link under the cursor.
-      <C-o>     Go back to the previous documentation.
-      <C-i>     Go forward again.
+      <C-o>     Go back.
+      <C-i>     Go forward.
       q         Close the window.
 
+Go to definition                                         *storm-mode.definition*
+    `gd` jumps to the definition of the name under the cursor (unless you
+    mapped `gd`); with overloads, you choose one. For names Storm doesn't
+    know, like local variables, it is Vim's |gd|. Definitions in Storm's own
+    C++ code can't be opened: a message names the header.
+
+    'tagfunc' is set too, so |CTRL-]|, |:tag|, |:tselect| and |CTRL-T| work.
+
+Signature help                                            *storm-mode.signature*
+    |i_CTRL-S| shows the signatures of the function being called in a floating
+    window, with the current parameter highlighted
+    (`LspSignatureActiveParameter`). The highlight follows the arguments as
+    you type; the window closes when the cursor leaves the call or insert
+    mode. This replaces Neovim's default i_CTRL-S in storm-mode buffers, but
+    not a mapping of yours.
+
+REPL                                                           *storm-mode.repl*
+    `:Storm repl` opens a buffer for Storm's Basic Storm REPL. Type an
+    expression and press <CR>; output and the result (`=> ...`) appear above
+    the prompt. <Up> and <Down> recall earlier inputs. Names complete and are
+    looked up in the package of the buffer `:Storm repl` was used from.
+
+    Storm has one REPL per process: variables (`Int x = 3`) and `use`
+    statements stay until it's reset, and are shared with `:Storm eval`. The
+    REPL's own commands work too (`variables`, `del x`, `help name`).
+
+    The buffer belongs to the running Storm: it says when Storm stops, and is
+    cleared when the next Storm starts.
+
+Events                                                       *storm-mode.events*
+    storm-mode runs |User| autocommands:
+      StormStarted  A Storm process has started and the storm-mode buffers
+                    are opened in it.
+      StormStopped  Storm has exited. The event data has `code`, `signal`
+                    and `expected` (whether it was asked to quit).
+
+                                                          *storm-mode.status()*
+    `require('storm-mode').status()` returns `'running'` or `'stopped'`, for a
+    statusline. It changes only with these events: >lua
+    vim.api.nvim_create_autocmd('User', {
+        pattern = { 'StormStarted', 'StormStopped' },
+        command = 'redrawstatus',
+    })
+<
 
 ==============================================================================
 Mappings                                                   *storm-mode.mappings*
 
-storm-mode only maps `K` (see |storm-mode.documentation|). The following
-<Plug> mappings are available for your own keymaps:
+storm-mode maps `K`, `gd` and |i_CTRL-S| in its buffers, unless you have
+mapped them. These <Plug> mappings are available for your own keymaps:
 
-  <Plug>(storm-doc-hover)       Documentation for the name under the cursor,
-                                in a floating window.
+  <Plug>(storm-doc-hover)       Documentation in a floating window (`K`).
   <Plug>(storm-doc)             Documentation in a split.
-  <Plug>(storm-eval)            Normal mode: prompt for an expression to
-                                evaluate. Visual mode: evaluate the selection.
+  <Plug>(storm-definition)      Go to the definition (`gd`).
+  <Plug>(storm-signature)       Insert mode: signatures (|i_CTRL-S|).
+  <Plug>(storm-repl)            `:Storm repl`
+  <Plug>(storm-eval)            Normal mode: prompt for an expression.
+                                Visual mode: evaluate the selection.
   <Plug>(storm-run-cursor)      `:Storm run cursor`
   <Plug>(storm-run-all)         `:Storm run`
   <Plug>(storm-reload)          `:Storm reload`
@@ -311,12 +272,13 @@ storm-mode only maps `K` (see |storm-mode.documentation|). The following
   <Plug>(storm-debug-tree)      `:Storm debug tree`
   <Plug>(storm-debug-uncolor)   `:Storm debug uncolor`
 
-storm-mode sets 'filetype' to `storm`, so keymaps can be added in a
-|FileType| autocommand: >lua
+storm-mode sets 'filetype' to `storm`, so keymaps can go in a |FileType|
+autocommand: >lua
     vim.api.nvim_create_autocmd('FileType', {
         pattern = 'storm',
         callback = function(args)
-            vim.keymap.set('n', '<localleader>r', '<Plug>(storm-run-cursor)', { buffer = args.buf })
+            local opts = { buffer = args.buf }
+            vim.keymap.set('n', '<localleader>r', '<Plug>(storm-run-cursor)', opts)
         end,
     })
 <

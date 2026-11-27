@@ -2,7 +2,7 @@
 
 [![Header](./assets/storm-mode-header.png)](https://github.com/HoppenR/storm-mode.nvim)
 
-[![Neovim](https://img.shields.io/badge/Neovim-0.11+-cornflowerblue?style=for-the-badge)](https://neovim.io)
+[![Neovim](https://img.shields.io/badge/Neovim-0.12+-cornflowerblue?style=for-the-badge)](https://neovim.io)
 [![LuaRocks](https://img.shields.io/luarocks/v/HoppenR/storm-mode.nvim?color=darkgreen&style=for-the-badge)](https://luarocks.org/modules/HoppenR/storm-mode.nvim)
 [![License](https://img.shields.io/badge/license-BSD--2--Clause-black?style=for-the-badge)](./LICENSE)
 
@@ -10,26 +10,22 @@
 
 ## - Introduction - :cloud_with_lightning:
 
-**`storm-mode.nvim`** is a neovim plugin built for utilizing the built-in LSP
-features in the [Storm](https://storm-lang.org/) compiler.
+**`storm-mode.nvim`** is a Neovim plugin for the language server built into
+the [Storm](https://storm-lang.org/) compiler, for all of Storm's languages.
 
-It provides the following features, right in your Neovim editor!
-- Syntax highlighting.
-- Indentation and paragraph navigation (`}`).
-- Name completion with `<C-x><C-o>`.
-- Documentation for all languages in Storm:
--- `K` for a floating window,
--- `:Storm doc` for a split, with links to types, members and source.
-- Evaluating expressions, running functions and reloading code in the running
-  Storm process.
-- Errors as diagnostics (syntax errors while you type, type errors from
-  running code), and in the quickfix list with `:Storm errors`.
-- Debugging output.
-- Lazy-loading user-commands and `<Plug>` mappings.
+- Syntax highlighting and indentation.
+- Name completion with `<C-n>`, or as you type with `'autocomplete'`; `<C-y>`
+  adds the `()` of a function.
+- Documentation with `K` or `:Storm doc`, go to definition with `gd`, and
+  signature help with `<C-s>` in insert mode.
+- Errors as diagnostics, and in the quickfix list with `:Storm errors`.
+- Evaluating, running and reloading code in the running Storm, and a REPL
+  buffer (`:Storm repl`).
+- `<Plug>` mappings for your own keymaps.
 
 ## - Requirements - :memo:
 
-- Up to date version of [**`Neovim`**](https://neovim.io/), v0.11.0 or newer!
+- Up to date version of [**`Neovim`**](https://neovim.io/), v0.12.0 or newer!
 - [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.8.2 or newer.
   Distribution packages can be older (Ubuntu 24.04 ships 0.6.20); with Nix,
   `nix build .#storm-lang` builds a supported version.
@@ -106,8 +102,14 @@ project with the `include` option, for example from a per-project
 ## - Usage - :books:
 
 Run `:Storm start` in a buffer, or `:Storm global` to use storm-mode for all
-supported files. See `:help storm-mode` for the commands, options and
-`<Plug>` mappings.
+supported files. To always use it, add to your `init.lua`:
+
+```lua
+require('storm-mode').setup({})
+vim.cmd.Storm('global')
+```
+
+See `:help storm-mode` for the commands, options and `<Plug>` mappings.
 
 ## - Testing - :test_tube:
 

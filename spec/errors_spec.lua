@@ -182,6 +182,6 @@ describe('errors from Storm', function()
         vim.cmd.Storm({ 'debug', 'error' })
         assert.is_true(out.wait_for('Syntax error'))
         assert.matches('Expected:', out.echoes[1].text, 'the raw output')
-        if vim.fn.has('nvim-0.12') == 1 then assert.are.equal('list_cmd', out.echoes[1].kind) end
+        assert.are.equal('list_cmd', out.echoes[1].kind)
     end)
 end)

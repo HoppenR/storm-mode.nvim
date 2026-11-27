@@ -9,7 +9,7 @@ local RETRY_MS = 20
 local function is_textlock(err) return tostring(err):find('E565', 1, true) ~= nil end
 
 ---Run `fn` now, or as soon as text is no longer locked (E565): windows can't be
----opened while an 'omnifunc' or 'indentexpr' waits for Storm. Timers run inside
+---opened while completion or 'indentexpr' waits for Storm. Timers run inside
 ---those waits, so the retry works there too.
 ---@param fn fun()
 function M.when_unlocked(fn)
@@ -26,7 +26,7 @@ function M.trim(text) return (text:gsub('\r\n', '\n'):gsub('\n+$', '')) end
 
 ---@class storm-mode.output.echo_opts
 ---@field hl? string highlight group
----@field kind? string message kind (Neovim 0.12, see :h ui-messages), e.g. 'list_cmd' for long command output
+---@field kind? string message kind (see :h ui-messages), e.g. 'list_cmd' for long command output
 
 ---Print text in the message area, and add it to |:messages|
 ---@param text string
@@ -37,9 +37,7 @@ function M.echo(text, opts)
     -- Storm's output arrives in arbitrary pieces; a piece can be only the
     -- indentation of a line, which is not worth a message of its own
     if text:match('^%s*$') then return end
-    local echo_opts = {}
-    if opts.kind and vim.fn.has('nvim-0.12') == 1 then echo_opts.kind = opts.kind end
-    vim.api.nvim_echo({ { text, opts.hl } }, true, echo_opts)
+    vim.api.nvim_echo({ { text, opts.hl } }, true, { kind = opts.kind })
 end
 
 ---Show a notification, prefixed with "Storm: "

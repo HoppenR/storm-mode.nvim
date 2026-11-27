@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        nvim_version: [v0.11.0, stable, nightly] # 0.11.0: the minimum storm-mode supports
+        nvim_version: [v0.12.0, stable, nightly] # 0.12.0: the minimum storm-mode supports
     continue-on-error: ${{ matrix.nvim_version == 'nightly' }}
     steps:
       - uses: actions/checkout@v7

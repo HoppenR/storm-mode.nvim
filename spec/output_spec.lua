@@ -59,10 +59,9 @@ describe('output', function()
         assert.are.same({ { msg = 'Storm: notified', level = vim.log.levels.INFO } }, out.notifications)
     end)
 
-    it('echo uses the message kind on Neovim 0.12', function()
+    it('echo uses the message kind', function()
         Output.echo('a long dump', { kind = 'list_cmd' })
-        local expected = vim.fn.has('nvim-0.12') == 1 and 'list_cmd' or nil
-        assert.are.same({ { text = 'a long dump', kind = expected } }, out.echoes)
+        assert.are.same({ { text = 'a long dump', kind = 'list_cmd' } }, out.echoes)
     end)
 
     it('does not show empty or whitespace-only output', function()

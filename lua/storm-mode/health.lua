@@ -45,10 +45,10 @@ end
 
 function M.check()
     vim.health.start('Checking the Neovim version')
-    if vim.fn.has('nvim-0.11') == 1 then
-        vim.health.ok('Neovim 0.11 or newer')
+    if vim.fn.has('nvim-0.12') == 1 then
+        vim.health.ok('Neovim 0.12 or newer')
     else
-        vim.health.error('storm-mode.nvim requires Neovim 0.11 or newer')
+        vim.health.error('storm-mode.nvim requires Neovim 0.12 or newer')
     end
 
     vim.health.start('Checking if the plugin has been loaded')

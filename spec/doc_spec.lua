@@ -5,7 +5,7 @@ local Doc = require('storm-mode.doc')
 local Lsp = require('storm-mode.lsp')
 local Names = require('storm-mode.names')
 
--- Reply for (documentation "core.print" ...) recorded from Storm 0.8.2
+-- Reply for (documentation "core.print" ...)
 local print_doc = {
     'print',
     { { 's', 'core.Str', 'core.Str', vim.NIL } },

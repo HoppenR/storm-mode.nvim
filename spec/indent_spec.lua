@@ -52,7 +52,7 @@ describe('indentation', function()
         local sym = require('storm-mode.protocol').sym
         local id = require('storm-mode.buffer').storm_id(bufnr)
         -- Line 9 is `Str s = "a" +`: indent line 10 as the `"` of "a" (char offset
-        -- of line 9's start + 8). Storm 0.8.2 only answers with levels.
+        -- of line 9's start + 8). Storm answers this line with a level: stubbed.
         local line9 = vim.api.nvim_buf_get_offset(bufnr, 8)
         local request_stub = stub(Lsp, 'request_sync').returns({ id, sym 'as', line9 + 8 })
         vim.cmd('silent normal! 10G==')

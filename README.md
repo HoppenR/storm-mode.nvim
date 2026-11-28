@@ -26,9 +26,10 @@ the [Storm](https://storm-lang.org/) compiler, for all of Storm's languages.
 ## - Requirements - :memo:
 
 - Up to date version of [**`Neovim`**](https://neovim.io/), v0.12.0 or newer!
-- [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.8.2 or newer.
-  Distribution packages can be older (Ubuntu 24.04 ships 0.6.20); with Nix,
-  `nix build .#storm-lang` builds a supported version.
+- [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.7.0 or newer
+  (0.7.9 or newer recommended). Distribution packages may be older: with
+  Ubuntu 24.04's 0.6.20, `:Storm eval`, `run`, `reload` and the REPL don't
+  work. With Nix, `nix build .#storm-lang` builds a supported version.
 - For testing: [**`Lux`**](https://lux.lumen-labs.org/), or Nix (see
   Testing below).
 

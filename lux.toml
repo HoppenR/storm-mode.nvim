@@ -1,6 +1,6 @@
 # Published by .github/workflows/release.yml; the version comes from the git tag
 package = "storm-mode.nvim"
-lua = ">=5.1"
+lua = "==5.1"
 
 [description]
 summary = "Neovim plugin for the language server in the Storm compiler"

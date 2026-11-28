@@ -7,7 +7,7 @@ Storm's languages, and to evaluate, run and reload code in a running Storm.
 
 Getting started:
   1. Install Storm: https://storm-lang.org/Downloads/index.html, or the
-     `storm-lang` package of your distribution (0.8.2 or newer).
+     `storm-lang` package of your distribution (0.7.0 or newer).
   2. If Storm isn't in `/usr/bin/storm` and `/usr/lib/storm/`, tell
      storm-mode where it is, see |storm-mode.config|.
   3. Run `:checkhealth storm-mode`.

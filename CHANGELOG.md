@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.0.0](https://github.com/HoppenR/storm-mode.nvim/compare/v2.0.0...v3.0.0) (2026-11-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* storm-mode.nvim requires Neovim 0.12 or newer.
+
+### Features
+
+* **complete:** show the last part of names in the menu ([454924c](https://github.com/HoppenR/storm-mode.nvim/commit/454924c147d661fe9ddf5546cfd45cec725dce9d))
+* define :Storm and the mappings without setup() ([28da63a](https://github.com/HoppenR/storm-mode.nvim/commit/28da63ad804e90d8ee7498e903dd3a74b16c0bff))
+* go to definition, signature help, REPL buffer and better completion ([48f451f](https://github.com/HoppenR/storm-mode.nvim/commit/48f451fe8beee38b034a0e31ef5ce3f20cb6a223))
+* **health:** report 'autocomplete', find the plugin without setup() ([933f46d](https://github.com/HoppenR/storm-mode.nvim/commit/933f46d94384849fa55a15152ccf3aecdaaf00cc))
+* **nix:** Storm package in nix/storm.nix, plugin defaults to it ([9e97232](https://github.com/HoppenR/storm-mode.nvim/commit/9e9723231e7daa85957fe59dbd9f1c483628127f))
+* require Neovim 0.12 ([3a30b96](https://github.com/HoppenR/storm-mode.nvim/commit/3a30b96f6899386fb9a44a007d0b5ce4449e57a8))
+
+
+### Bug Fixes
+
+* :Storm errors ignores diagnostics of deleted buffers ([0782d40](https://github.com/HoppenR/storm-mode.nvim/commit/0782d40104a261abf2a0d5f5b5ff290937b293c0))
+* setup() changes only the given options ([5d56a5f](https://github.com/HoppenR/storm-mode.nvim/commit/5d56a5fec67ab9c178b8fc71cc29359e8cc07190))
+* tell Storm the cursor position like the Emacs plugin ([b1f312e](https://github.com/HoppenR/storm-mode.nvim/commit/b1f312e3e131a52a09a7f4a323f0f324c18c553c))
+* **test:** open or close the quickfix window together with the list ([837c752](https://github.com/HoppenR/storm-mode.nvim/commit/837c752754b348c8c58be0320c79312a0575cfd6))
+
 ## [2.0.0](https://github.com/HoppenR/storm-mode.nvim/compare/v1.2.1...v2.0.0) (2026-11-23)
 
 

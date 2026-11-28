@@ -137,17 +137,20 @@ See `:help storm-mode` for the commands, options and `<Plug>` mappings.
 
 ## - Testing - :test_tube:
 
-The tests run against a real Storm. With Nix, everything is provided:
+The tests start Storm, so they need it installed.
+
+With Nix, the dev shell provides Storm, Neovim and the test tools:
 ```bash
 nix develop --command busted
 ```
-Otherwise, point the tests at your Storm and run them with
-[Lux](https://lux.lumen-labs.org/), which installs busted and nlua and runs
-them with the `nvim` on your `PATH` (`--no-luarc` leaves `.luarc.json` alone):
+
+Without Nix, use [Lux](https://lux.lumen-labs.org/). It installs the test
+tools and runs the tests with the `nvim` on your `PATH`. If Storm isn't in
+`/usr/bin/storm` and `/usr/lib/storm/`, say where it is first:
 ```bash
-export STORM_COMPILER="~/projects/storm-lang/storm"
-export STORM_ROOT="~/projects/storm-lang/root/"
-lx --no-luarc test
+export STORM_COMPILER=~/storm/storm
+export STORM_ROOT=~/storm/root/
+lx --no-luarc test  # --no-luarc: don't let Lux rewrite .luarc.json
 ```
 
 ## - License - :balance_scale:

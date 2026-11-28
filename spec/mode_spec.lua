@@ -164,4 +164,43 @@ describe('storm-mode', function()
         assert.is_not_nil(open)
         assert.are.equal(#'Int addTwoNumbers(Int lhs, Int rhs) {\n    ', open[5])
     end)
+
+    it('tells Storm where the cursor is only after moving more than 500 characters', function()
+        vim.cmd.edit('spec/test_data/big_source.bs')
+        local big = vim.api.nvim_get_current_buf()
+        finally(function() vim.api.nvim_buf_delete(big, { force = true }) end)
+        Buffer.set_mode(big)
+        local function moved_to(row)
+            lsp_send_stub:clear()
+            vim.api.nvim_win_set_cursor(0, { row, 0 })
+            vim.api.nvim_exec_autocmds('CursorMoved', { buffer = big })
+            return lsp_send_stub.calls[1] and lsp_send_stub.calls[1].vals[1]
+        end
+        assert.is_nil(moved_to(3), 'a short move')
+        local last_row = vim.api.nvim_buf_line_count(big)
+        local point = moved_to(last_row)
+        local before = vim.api.nvim_buf_get_lines(big, 0, last_row - 1, true)
+        local chars = vim.fn.strchars(table.concat(before, '\n') .. '\n') -- Storm counts characters
+        assert.are.same({ sym 'point', Buffer.storm_id(big), chars }, point)
+        assert.is_nil(moved_to(last_row - 1), 'a short move from there')
+    end)
+
+    it('counts an edit as telling Storm where the cursor is, like Storm does', function()
+        vim.cmd.edit('spec/test_data/big_source.bs')
+        local big = vim.api.nvim_get_current_buf()
+        finally(function() vim.api.nvim_buf_delete(big, { force = true }) end)
+        Buffer.set_mode(big)
+        local last_row = vim.api.nvim_buf_line_count(big)
+        local function points_after_moving_to(row)
+            lsp_send_stub:clear()
+            vim.api.nvim_win_set_cursor(0, { row, 0 })
+            vim.api.nvim_exec_autocmds('CursorMoved', { buffer = big })
+            local points = vim.tbl_filter(function(c) return c.vals[1][1] == sym 'point' end, lsp_send_stub.calls)
+            return #points
+        end
+        assert.are.equal(1, points_after_moving_to(last_row))
+        -- An edit at the start, away from the cursor: Storm now thinks the cursor is there
+        vim.api.nvim_buf_set_text(big, 0, 0, 0, 0, { '// ' })
+        assert.are.equal(1, points_after_moving_to(last_row - 1), 'a short move tells Storm again')
+    end)
 end)

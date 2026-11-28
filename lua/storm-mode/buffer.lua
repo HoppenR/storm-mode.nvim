@@ -47,12 +47,12 @@ local attach_token = {}
 ---Buffer options and mappings replaced by set_mode, restored by unset_mode
 ---@type table<integer, {indentexpr: string, tagfunc: string, mapped: string[][], tabstop?: integer, shiftwidth?: integer}>
 local saved_settings = {}
----Last cursor position sent with `point`
+---Last cursor position sent with `open` or `point`
 ---@type table<integer, integer>
 local last_point = {}
 local next_sbufnr = 1
 
----Milliseconds to wait for Storm to answer an indent request
+local POINT_DISTANCE = 500
 local INDENT_TIMEOUT_MS = 500
 ---Milliseconds after the last change before checking a buffer for syntax errors
 local CHECK_DELAY_MS = 500
@@ -274,12 +274,13 @@ local function send_open(bufnr)
     edit_log[bufnr] = {}
     last_edit_id[bufnr] = 0
     pending_hunks[bufnr] = nil
+    last_point[bufnr] = M.cursor_char(bufnr)
     Lsp.capture_notify({
         sym 'open',
         buf_to_sbuf[bufnr],
         vim.api.nvim_buf_get_name(bufnr),
         bufcontents[bufnr],
-        M.cursor_char(bufnr),
+        last_point[bufnr],
     })
 end
 
@@ -579,6 +580,7 @@ local function send_edit(bufnr, byte_offset, old_len, newstr)
     })
 
     Lsp.send({ sym 'edit', buf_to_sbuf[bufnr], edit_id, startchar, endchar, newstr })
+    last_point[bufnr] = startchar -- Storm takes an edit's start as the cursor position
 end
 
 ---Send the changes recorded since the last flush, reading their text from the
@@ -662,7 +664,8 @@ function M.auto_update_cursor(opts)
     if sbufnr == nil then return end
     M.flush(bufnr)
     local pos = M.cursor_char(bufnr)
-    if pos == last_point[bufnr] then return end
+    -- Storm only needs a rough position, like in the Emacs plugin
+    if last_point[bufnr] and math.abs(pos - last_point[bufnr]) <= POINT_DISTANCE then return end
     last_point[bufnr] = pos
     Lsp.send({ sym 'point', sbufnr, pos })
 end

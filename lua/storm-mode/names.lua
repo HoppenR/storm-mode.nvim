@@ -4,7 +4,7 @@
 local M = {}
 
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 ---Milliseconds to wait for documentation; Storm may have to compile a package
 local DOC_TIMEOUT_MS = 3000

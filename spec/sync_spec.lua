@@ -4,7 +4,7 @@
 -- Storm is not started: Lsp.send is stubbed.
 local Buffer = require('storm-mode.buffer')
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 local function read_buffer(bufnr) return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), '\n') .. '\n' end
 

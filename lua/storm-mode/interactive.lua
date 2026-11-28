@@ -4,7 +4,7 @@ local M = {}
 local Errors = require('storm-mode.errors')
 local Lsp = require('storm-mode.lsp')
 local Output = require('storm-mode.output')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 local REPL_TIMEOUT_MS = 5000
 

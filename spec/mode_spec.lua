@@ -2,7 +2,7 @@
 -- Turning storm-mode on and off for a buffer, without Storm (stubbed out)
 local Buffer = require('storm-mode.buffer')
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 describe('storm-mode', function()
     local lsp_send_stub, lsp_start_stub

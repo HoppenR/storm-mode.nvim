@@ -1,11 +1,9 @@
 local M = {}
 
 local Config = require('storm-mode.config')
-local Dec = require('storm-mode.decoder')
-local Enc = require('storm-mode.encoder')
-local Handlers = require('storm-mode.handlers')
 local Output = require('storm-mode.output')
-local Sym = require('storm-mode.sym')
+local Protocol = require('storm-mode.protocol')
+local sym = Protocol.sym
 
 M.process_buffer = ''
 
@@ -15,7 +13,7 @@ M.process_buffer = ''
 
 ---@alias storm-mode.lsp.message storm-mode.sexp.list
 
-M.lsp_handle = nil ---@type uv.uv_process_t?
+M.lsp_handle = nil ---@type vim.SystemObj?
 
 ---Seconds to wait for Storm to quit before killing it
 local QUIT_TIMEOUT_MS = 2000
@@ -23,10 +21,7 @@ local QUIT_TIMEOUT_MS = 2000
 ---A Storm process. Exit and output callbacks refer to their own process, so a
 ---process that exits after a newer one was started cannot affect the new one.
 ---@class storm-mode.lsp.proc
----@field handle uv.uv_process_t
----@field stdin uv.uv_pipe_t
----@field stdout uv.uv_pipe_t
----@field stderr uv.uv_pipe_t
+---@field obj vim.SystemObj
 ---@field stopping boolean asked to quit: don't warn when it exits
 ---@field restart boolean start a new process when it has exited
 
@@ -38,7 +33,7 @@ local start_hooks = {}
 
 ---Returns whether the LSP appears to be running
 ---@return boolean
-function M.is_running() return current ~= nil and current.handle:is_active() == true end
+function M.is_running() return current ~= nil and not current.obj:is_closing() end
 
 ---Run `hook` every time a new Storm process has started, before any message is
 ---sent to it (used to re-open buffers after a restart)
@@ -48,6 +43,60 @@ function M.on_start(hook) table.insert(start_hooks, hook) end
 ---Start the LSP if it is not running
 function M.start()
     if not M.is_running() then M.start_compiler() end
+end
+
+------------------------------------------------------------------------------
+-- Replies
+
+---@alias storm-mode.lsp.callback fun(reply: storm-mode.sexp[]?, err: string?)
+
+---Callbacks waiting for a reply, per header. There are no request ids, but
+---Storm answers in order.
+---@type table<string, storm-mode.lsp.callback[]>
+M.pending = {}
+
+---Wait for the next message with `header`
+---@param header string
+---@param callback storm-mode.lsp.callback called with the message minus its header
+local function expect(header, callback)
+    M.pending[header] = M.pending[header] or {}
+    table.insert(M.pending[header], callback)
+end
+
+---Fail all pending requests, e.g. because Storm exited
+---@param reason string
+function M.fail_pending(reason)
+    local pending = M.pending
+    M.pending = {}
+    for _, queue in pairs(pending) do
+        for _, callback in ipairs(queue) do
+            local ok, err = pcall(callback, nil, reason)
+            if not ok then Output.notify('error in request callback: ' .. tostring(err), vim.log.levels.ERROR) end
+        end
+    end
+end
+
+---Pass a message to the request waiting for it; `color` messages come unasked
+---@param message storm-mode.sexp[]
+function M.resolve(message)
+    local header = tostring(message[1])
+    local args = vim.list_slice(message, 2)
+
+    local queue = M.pending[header]
+    if queue ~= nil and #queue > 0 then
+        table.remove(queue, 1)(args)
+    elseif header == 'color' then
+        local sbufnr = args[1] --[[@as integer]]
+        local edit_id = args[2] --[[@as integer]]
+        local start = args[3] --[[@as integer]]
+        local colors = {} ---@type [integer, storm-mode.sym|vim.NIL][]
+        for i = 4, #args - 1, 2 do
+            table.insert(colors, { args[i], args[i + 1] })
+        end
+        require('storm-mode.buffer').apply_colors(sbufnr, colors, edit_id, start)
+    else
+        Output.notify('unhandled message: ' .. header, vim.log.levels.WARN)
+    end
 end
 
 ------------------------------------------------------------------------------
@@ -139,12 +188,12 @@ function M.capture(message, opts)
     local capture = { opts = opts or {}, chunks = {} }
     table.insert(captures, capture)
     if capture.opts.reply and message then
-        Handlers.expect(tostring(message[1]), function(reply, err) finish(capture, reply, err) end)
+        expect(tostring(message[1]), function(reply, err) finish(capture, reply, err) end)
         M.send(message)
     else
         if message then M.send(message) end
-        Handlers.expect('supported', function(_, err) finish(capture, nil, err) end)
-        M.send({ Sym.literal('supported'), 'bs' })
+        expect('supported', function(_, err) finish(capture, nil, err) end)
+        M.send({ sym 'supported', 'bs' })
     end
 end
 
@@ -159,14 +208,14 @@ end
 ---Decode and handle all complete messages received so far
 function M.process_messages()
     while true do
-        local message, rest, err = Dec.dec_message(M.process_buffer)
+        local message, rest, err = Protocol.dec_message(M.process_buffer)
         M.process_buffer = rest
         if err ~= nil then
             Output.notify(err, vim.log.levels.WARN)
         elseif type(message) == 'string' then
             on_text(message)
         elseif type(message) == 'table' then
-            local ok, handler_err = xpcall(Handlers.resolve, debug.traceback, message)
+            local ok, handler_err = xpcall(M.resolve, debug.traceback, message)
             if not ok then
                 Output.notify(
                     'error handling ' .. tostring(message[1]) .. ':\n' .. tostring(handler_err),
@@ -205,17 +254,13 @@ end
 ---@param proc storm-mode.lsp.proc
 function M._on_exit(code, signal, proc)
     vim.schedule(function()
-        for _, pipe in ipairs({ proc.stdin, proc.stdout, proc.stderr }) do
-            if not pipe:is_closing() then pipe:close() end
-        end
-        if not proc.handle:is_closing() then proc.handle:close() end
         if current ~= proc then
             return -- an older process; a newer one is already running
         end
 
         current = nil
         M.lsp_handle = nil
-        Handlers.reset('Storm exited')
+        M.fail_pending('Storm exited')
         if not proc.stopping then
             Output.notify(
                 string.format('exited unexpectedly (code %d, signal %d); it starts again when needed', code, signal),
@@ -241,41 +286,28 @@ end
 ---Start the LSP in the background and set up pipes for communication
 function M.start_compiler()
     if vim.uv.fs_stat(Config.compiler) == nil then error('`storm` binary not found: ' .. Config.compiler) end
-    local proc = {
-        stdin = vim.uv.new_pipe(),
-        stdout = vim.uv.new_pipe(),
-        stderr = vim.uv.new_pipe(),
-        stopping = false,
-        restart = false,
-    }
-    local handle, spawn_err = vim.uv.spawn(Config.compiler, {
-        args = M.compiler_args(),
-        stdio = { proc.stdin, proc.stdout, proc.stderr },
-    }, function(code, signal) M._on_exit(code, signal, proc) end)
-    if handle == nil then
-        for _, pipe in ipairs({ proc.stdin, proc.stdout, proc.stderr }) do
-            pipe:close()
-        end
-        error('failed to start Storm: ' .. tostring(spawn_err))
-    end
-    proc.handle = handle
+    -- The callbacks run from the event loop, once proc is set below
+    local proc ---@type storm-mode.lsp.proc
+    local ok, obj = pcall(vim.system, { Config.compiler, unpack(M.compiler_args()) }, {
+        stdin = true,
+        stdout = function(err, data)
+            if current == proc then M._on_stdout(err, data) end
+        end,
+        -- Storm writes everything to stdout, but don't let a full stderr pipe block it
+        stderr = function(_, data)
+            if data and current == proc then vim.schedule(function() Output.notify(data, vim.log.levels.WARN) end) end
+        end,
+    }, function(result) M._on_exit(result.code, result.signal, proc) end)
+    if not ok then error('failed to start Storm: ' .. tostring(obj)) end
+    proc = { obj = obj, stopping = false, restart = false }
 
     -- A new process knows nothing about earlier symbols or requests
     current = proc
-    M.lsp_handle = handle
+    M.lsp_handle = obj
     M.process_buffer = ''
-    Sym.reset()
-    Enc._next_symid = 1
+    Protocol.reset()
     stream = nil
-    Handlers.reset('Storm restarted')
-
-    proc.stdout:read_start(function(err, data)
-        if current == proc then M._on_stdout(err, data) end
-    end)
-    -- Storm writes everything to stdout, but don't let a full stderr pipe block it
-    proc.stderr:read_start(function(_, data)
-        if data and current == proc then vim.schedule(function() Output.notify(data, vim.log.levels.WARN) end) end
-    end)
+    M.fail_pending('Storm restarted')
 
     M.capture_notify(nil)
     for _, hook in ipairs(start_hooks) do
@@ -289,10 +321,10 @@ function M.stop()
     if not M.is_running() then return end
     local proc = current --[[@as storm-mode.lsp.proc]]
     proc.stopping = true
-    -- "Terminating. Bye!" (Storm exits before answering, which ends the capture)
-    M.capture_notify({ Sym.literal('quit') })
+    -- Storm exits without answering, which ends the capture
+    M.capture_notify({ sym 'quit' })
     vim.defer_fn(function()
-        if proc.handle:is_active() then proc.handle:kill('sigterm') end
+        if not proc.obj:is_closing() then proc.obj:kill('sigterm') end
     end, QUIT_TIMEOUT_MS)
 end
 
@@ -310,17 +342,17 @@ end
 ---@param message storm-mode.lsp.message
 function M.send(message)
     if not M.is_running() then M.start() end
-    (current --[[@as storm-mode.lsp.proc]]).stdin:write(Enc.enc_message(message))
+    (current --[[@as storm-mode.lsp.proc]]).obj:write(Protocol.enc_message(message))
 end
 
 ---Send a request; `callback` gets the reply without its header, or nil and an
 ---error message if Storm exits first
 ---@param message storm-mode.lsp.message
----@param callback storm-mode.handlers.callback
+---@param callback storm-mode.lsp.callback
 function M.request(message, callback)
     -- Start first: starting resets the pending requests
     M.start()
-    Handlers.expect(tostring(message[1]), callback)
+    expect(tostring(message[1]), callback)
     M.send(message)
 end
 

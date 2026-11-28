@@ -49,7 +49,7 @@ describe('indentation', function()
     end)
 
     it('indents to the column of a character when Storm answers `as`', function()
-        local sym = require('storm-mode.sym').literal
+        local sym = require('storm-mode.protocol').sym
         local id = require('storm-mode.buffer').storm_id(bufnr)
         -- Line 9 is `Str s = "a" +`: indent line 10 as the `"` of "a" (char offset
         -- of line 9's start + 8). Storm 0.8.2 only answers with levels.

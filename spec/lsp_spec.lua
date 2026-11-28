@@ -1,16 +1,13 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Matching replies to requests, and attributing Storm's (untagged) text output
--- to the command that caused it. Without Storm: Lsp.send/start are stubbed, and
--- replies and text are fed to the message processing as Storm would send them.
-local Enc = require('storm-mode.encoder')
-local Handlers = require('storm-mode.handlers')
+-- Matching replies to requests and output to commands; Lsp.send/start are stubbed
+local Protocol = require('storm-mode.protocol')
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 ---Feed Storm's stdout: strings are text output, tables are messages
 local function storm_says(...)
     for _, item in ipairs({ ... }) do
-        Lsp.process_buffer = Lsp.process_buffer .. (type(item) == 'string' and item or Enc.enc_message(item))
+        Lsp.process_buffer = Lsp.process_buffer .. (type(item) == 'string' and item or Protocol.enc_message(item))
     end
     Lsp.process_messages()
 end
@@ -24,7 +21,7 @@ describe('output capture', function()
         send_stub = stub.new(Lsp, 'send')
         start_stub = stub.new(Lsp, 'start')
         -- Ends captures left unfinished by earlier tests, as Storm exiting does
-        Handlers.reset('test')
+        Lsp.fail_pending('test')
         Lsp.process_buffer = ''
         Lsp.set_output_stream(nil)
         out = StormTest.record()
@@ -106,7 +103,7 @@ describe('output capture', function()
             end,
         })
         storm_says('Terminating. Bye!\n')
-        Handlers.reset('Storm exited')
+        Lsp.fail_pending('Storm exited')
         assert.are.equal('Terminating. Bye!\n', text)
         assert.are.equal('Storm exited', err)
     end)
@@ -152,7 +149,7 @@ describe('requests', function()
     before_each(function()
         send_stub = stub.new(Lsp, 'send')
         start_stub = stub.new(Lsp, 'start')
-        Handlers.pending = {}
+        Lsp.pending = {}
     end)
 
     after_each(function()
@@ -167,9 +164,9 @@ describe('requests', function()
         Lsp.request({ sym 'complete-name', 'b', '/' }, function(r) table.insert(got, { 'second', r }) end)
         assert.stub(send_stub).was_called(3)
 
-        Handlers.resolve({ sym 'complete-name', 'a1' })
-        Handlers.resolve({ sym 'indent', 1, sym 'level', 2 })
-        Handlers.resolve({ sym 'complete-name', 'b1', 'b2' })
+        Lsp.resolve({ sym 'complete-name', 'a1' })
+        Lsp.resolve({ sym 'indent', 1, sym 'level', 2 })
+        Lsp.resolve({ sym 'complete-name', 'b1', 'b2' })
         assert.are.same({
             { 'first', { 'a1' } },
             { 'indent', { 1, sym 'level', 2 } },
@@ -180,9 +177,9 @@ describe('requests', function()
     it('fails pending requests when Storm goes away', function()
         local got
         Lsp.request({ sym 'documentation', 'x', '/' }, function(r, err) got = { r, err } end)
-        Handlers.reset('Storm exited')
+        Lsp.fail_pending('Storm exited')
         assert.are.same({ nil, 'Storm exited' }, got)
-        assert.are.same({}, Handlers.pending)
+        assert.are.same({}, Lsp.pending)
     end)
 
     it('request_sync times out, and the late reply does not reach the next request', function()
@@ -192,21 +189,21 @@ describe('requests', function()
 
         local got
         Lsp.request({ sym 'indent', 1, 5 }, function(r) got = r end)
-        Handlers.resolve({ sym 'indent', 1, sym 'level', 0 }) -- late reply to the first request
+        Lsp.resolve({ sym 'indent', 1, sym 'level', 0 }) -- late reply to the first request
         assert.is_nil(got)
-        Handlers.resolve({ sym 'indent', 1, sym 'level', 1 })
+        Lsp.resolve({ sym 'indent', 1, sym 'level', 1 })
         assert.are.same({ 1, sym 'level', 1 }, got)
     end)
 
     it('request_sync returns a reply that arrives while waiting', function()
-        vim.defer_fn(function() Handlers.resolve({ sym 'repl-available', 'bs' }) end, 10)
+        vim.defer_fn(function() Lsp.resolve({ sym 'repl-available', 'bs' }) end, 10)
         local reply = Lsp.request_sync({ sym 'repl-available' }, 1000)
         assert.are.same({ 'bs' }, reply)
     end)
 
     it('reports unknown messages instead of failing', function()
         local out = StormTest.record()
-        assert.has_no.errors(function() Handlers.resolve({ sym 'something-new', 1 }) end)
+        assert.has_no.errors(function() Lsp.resolve({ sym 'something-new', 1 }) end)
         out.restore()
         assert.are.same(
             { { msg = 'Storm: unhandled message: something-new', level = vim.log.levels.WARN } },
@@ -215,13 +212,12 @@ describe('requests', function()
     end)
 
     it('keeps processing messages after a handler error', function()
-        local Enc = require('storm-mode.encoder')
         local out = StormTest.record()
         local got
         Lsp.request({ sym 'indent', 1, 0 }, function() error('boom') end)
         Lsp.request({ sym 'complete-name', '', '/' }, function(r) got = r end)
-        local indent_msg = Enc.enc_message({ sym 'indent', 1, sym 'level', 0 })
-        local complete_msg = Enc.enc_message({ sym 'complete-name', 'ok' })
+        local indent_msg = Protocol.enc_message({ sym 'indent', 1, sym 'level', 0 })
+        local complete_msg = Protocol.enc_message({ sym 'complete-name', 'ok' })
         Lsp.process_buffer = indent_msg .. complete_msg
         Lsp.process_messages()
         out.restore()

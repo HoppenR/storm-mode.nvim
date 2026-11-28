@@ -7,7 +7,8 @@ local M = {}
 
 local Lsp = require('storm-mode.lsp')
 local Output = require('storm-mode.output')
-local sym = require('storm-mode.sym').literal
+local Protocol = require('storm-mode.protocol')
+local sym = Protocol.sym
 
 ---Syntax errors from `(error id)`, per storm-mode buffer
 M.syntax_ns = vim.api.nvim_create_namespace('storm-mode.syntax')

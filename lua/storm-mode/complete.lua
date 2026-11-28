@@ -4,7 +4,7 @@ local M = {}
 
 local Config = require('storm-mode.config')
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 ---Milliseconds to wait for Storm; it may have to compile a package first
 local TIMEOUT_MS = 2000

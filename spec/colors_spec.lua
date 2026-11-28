@@ -3,7 +3,7 @@
 -- then against a real Storm.
 local Buffer = require('storm-mode.buffer')
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 local small_extmarks = {
     { 1, 0, 0 },
     { 2, 0, 4 },

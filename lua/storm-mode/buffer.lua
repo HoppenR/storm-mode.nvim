@@ -3,7 +3,7 @@ local M = {}
 local Config = require('storm-mode.config')
 local Lsp = require('storm-mode.lsp')
 local Output = require('storm-mode.output')
-local sym = require('storm-mode.sym').literal
+local sym = require('storm-mode.protocol').sym
 
 --- @class vim.AutocmdOpts
 --- @field id number

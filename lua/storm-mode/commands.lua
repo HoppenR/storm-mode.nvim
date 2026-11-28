@@ -42,7 +42,7 @@ local debug_subcommands = {
 
 ---@type table<string, storm-mode.commands.item>
 local subcommand_tbl = {
-    close = { buffer = true, impl = function() buffer().manual_unset_mode() end },
+    close = { buffer = true, impl = function() buffer().unset_mode(vim.api.nvim_get_current_buf()) end },
     global = {
         impl = function(args)
             local action = args[1] or 'enable'
@@ -76,7 +76,7 @@ local subcommand_tbl = {
             require('storm-mode.lsp').restart()
         end,
     },
-    start = { impl = function() buffer().manual_set_mode() end },
+    start = { impl = function() buffer().set_mode(vim.api.nvim_get_current_buf()) end },
     doc = {
         buffer = true,
         impl = function(_, rest)

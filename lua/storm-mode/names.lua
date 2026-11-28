@@ -189,4 +189,12 @@ function M.docs(name, context, prefixes)
     return result
 end
 
+---M.docs for a name in a buffer; {} on error
+---@param name string
+---@param bufnr integer
+---@return any[]
+function M.lookup(name, bufnr)
+    return M.docs(name, require('storm-mode.complete').context(bufnr), M.use_prefixes(bufnr)) or {}
+end
+
 return M

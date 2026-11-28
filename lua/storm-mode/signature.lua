@@ -2,7 +2,6 @@
 ---cursor, with the current parameter highlighted
 local M = {}
 
-local Complete = require('storm-mode.complete')
 local Names = require('storm-mode.names')
 
 ---Lines before the cursor that are searched for the start of the call
@@ -162,7 +161,7 @@ function M.show()
         vim.notify('Storm: the cursor is not in a function call', vim.log.levels.WARN)
         return
     end
-    local docs = Names.docs(name, Complete.context(bufnr), Names.use_prefixes(bufnr)) or {}
+    local docs = Names.lookup(name, bufnr)
     local text = M.render(docs, argument or 1)
     if #text == 0 then
         vim.notify(string.format('Storm: no signature found for %s', name), vim.log.levels.WARN)

@@ -28,29 +28,6 @@ local EXPECTED_SHOWN = 5
 ---@field text string
 ---@field type 'E'|'I' 'I' for `here` (another location of the previous error)
 
----Text of a file: from a loaded buffer if there is one, otherwise from disk
----@param path string
----@return string[]?
-local function file_lines(path)
-    local bufnr = vim.fn.bufnr(path)
-    if bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr) then return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false) end
-    if vim.fn.filereadable(path) == 1 then return vim.fn.readfile(path) end
-    return nil
-end
-
----Convert a character offset to a 1-based line and byte column
----@param lines string[]
----@param offset integer
----@return integer lnum, integer col
-local function char_to_lnum_col(lines, offset)
-    for i, line in ipairs(lines) do
-        local chars = vim.str_utfindex(line, 'utf-32')
-        if offset <= chars then return i, vim.str_byteindex(line, 'utf-32', offset, false) + 1 end
-        offset = offset - chars - 1 -- the newline
-    end
-    return #lines, 1
-end
-
 ---"Unexpected '}'. Expected:" followed by indented tokens → one line
 ---@param text string the message after the location
 ---@param tokens string[]
@@ -84,10 +61,12 @@ function M.parse(text)
                 end
             end
             local path = vim.fn.fnamemodify(file, ':p')
-            if cache[path] == nil then cache[path] = vim.fn.isdirectory(path) == 0 and file_lines(path) or false end
+            if cache[path] == nil then
+                cache[path] = vim.fn.isdirectory(path) == 0 and Protocol.file_lines(path) or false
+            end
             local flines = cache[path]
             if flines then
-                local lnum, col = char_to_lnum_col(flines, tonumber(from) --[[@as integer]])
+                local lnum, col = Protocol.char_pos(flines, tonumber(from) --[[@as integer]])
                 local item = {
                     filename = path,
                     lnum = lnum,
@@ -96,7 +75,7 @@ function M.parse(text)
                     type = msg == 'here' and 'I' or 'E',
                 }
                 if to ~= '' then
-                    item.end_lnum, item.end_col = char_to_lnum_col(flines, tonumber(to) --[[@as integer]])
+                    item.end_lnum, item.end_col = Protocol.char_pos(flines, tonumber(to) --[[@as integer]])
                 end
                 table.insert(items, item)
             end

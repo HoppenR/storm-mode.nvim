@@ -3,6 +3,7 @@
 --# selene: allow(mixed_table)
 local Doc = require('storm-mode.doc')
 local Lsp = require('storm-mode.lsp')
+local Names = require('storm-mode.names')
 
 -- Reply for (documentation "core.print" ...) recorded from Storm 0.8.2
 local print_doc = {
@@ -109,10 +110,10 @@ describe('documentation from Storm', function()
         vim.api.nvim_set_current_buf(bufnr)
     end)
 
-    it('queries documentation', function()
-        local docs = Doc.query('core.print', vim.fn.getcwd())
+    it('asks Storm for the documentation of a name', function()
+        local docs = Names.documentation('core.print', vim.fn.getcwd())
         assert.are.equal('print', docs[1][1])
-        assert.are.same({}, Doc.query('doesNotExist', vim.fn.getcwd()))
+        assert.are.same({}, Names.documentation('doesNotExist', vim.fn.getcwd()))
     end)
 
     it(':Storm doc opens a split; links and history work', function()

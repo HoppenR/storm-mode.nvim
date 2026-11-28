@@ -209,7 +209,7 @@ function M.global_set_mode(action)
 
     vim.api.nvim_create_autocmd({ 'BufRead', 'BufNewFile' }, {
         group = global_augroup,
-        callback = M.auto_set_mode,
+        callback = function(args) M.set_mode_if_supported(args.buf) end,
     })
     -- BufUnload is handled by on_detach inside nvim_buf_attach
     Lsp.start()
@@ -242,14 +242,6 @@ function M.set_mode_if_supported(bufnr)
         M.supported_ft[bufft] = reply[2] == sym 't'
         if vim.api.nvim_buf_is_loaded(bufnr) then M.set_mode_if_supported(bufnr) end
     end)
-end
-
---- @param opts vim.AutocmdOpts
-function M.auto_set_mode(opts) M.set_mode_if_supported(opts.buf) end
-
-function M.manual_set_mode()
-    local bufnr = vim.api.nvim_get_current_buf()
-    M.set_mode(bufnr)
 end
 
 ---Character offset (as used by Storm) of a position, in the cached content
@@ -407,11 +399,6 @@ function M.set_mode(bufnr)
 
     send_open(bufnr)
     schedule_check(bufnr) -- existing syntax errors
-end
-
-function M.manual_unset_mode()
-    local bufnr = vim.api.nvim_get_current_buf()
-    M.unset_mode(bufnr)
 end
 
 ---@param bufnr integer
@@ -689,18 +676,7 @@ function M.storm_id(bufnr)
     return buf_to_sbuf[bufnr]
 end
 
----Character offset (as used by Storm) of a position in a storm-mode buffer
----@param bufnr integer
----@param row integer 0-based
----@param col integer 0-based byte column
----@return integer?
-function M.char_offset(bufnr, row, col)
-    if M.storm_id(bufnr) == nil then return nil end
-    return char_at(bufnr, row, col)
-end
-
----Whether a buffer is in storm-mode; if not, tell the user how to start it.
----Checked by commands that act on a buffer, so they don't start Storm for it.
+---Whether a buffer is in storm-mode; if not, say how to start it
 ---@param bufnr? integer default: the current buffer
 ---@return boolean
 function M.require_mode(bufnr)
@@ -858,10 +834,9 @@ function M.indentexpr()
     local first = line:find('[^ \t]')
     -- -1 means "use 'autoindent'" (the previous line's indent), not "keep"
     local fallback = first and vim.fn.indent(lnum) or -1
-    local pos = M.char_offset(bufnr, lnum - 1, first and first - 1 or #line)
-    if pos == nil then return fallback end
-
-    local sbufnr = buf_to_sbuf[bufnr]
+    local sbufnr = M.storm_id(bufnr) -- sends pending changes first
+    if sbufnr == nil then return fallback end
+    local pos = char_at(bufnr, lnum - 1, first and first - 1 or #line)
     local reply = Lsp.request_sync({ sym 'indent', sbufnr, pos }, INDENT_TIMEOUT_MS)
     if reply == nil or reply[1] ~= sbufnr then return fallback end
 

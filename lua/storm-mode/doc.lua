@@ -3,6 +3,7 @@ local M = {}
 
 local Complete = require('storm-mode.complete')
 local Names = require('storm-mode.names')
+local Protocol = require('storm-mode.protocol')
 
 local HISTORY_SIZE = 20
 local ns_id = vim.api.nvim_create_namespace('storm-mode.doc')
@@ -25,13 +26,6 @@ local views = {}
 ---The floating window opened by K, if any
 ---@type {win: integer, buf: integer}?
 local float
-
----Ask Storm for the documentation of `name`
----@param name string
----@param context string
----@return any[]? docs one entry per match (overloads); nil on error
----@return string? err
-function M.query(name, context) return Names.documentation(name, context) end
 
 ------------------------------------------------------------------------------
 -- Rendering
@@ -252,23 +246,6 @@ local function go(buf, delta)
     render_view(buf)
 end
 
----Move the cursor to a character offset in the current buffer
----@param offset integer
-local function goto_char(offset)
-    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-    local content = table.concat(lines, '\n') .. '\n'
-    local byte = vim.str_byteindex(content, 'utf-32', offset, false)
-    local row, line_start = 0, 0
-    for i = 1, byte do
-        if content:byte(i) == 0x0A then
-            row = row + 1
-            line_start = i
-        end
-    end
-    row = math.min(row, #lines - 1)
-    vim.api.nvim_win_set_cursor(0, { row + 1, math.max(byte - line_start, 0) })
-end
-
 ---Follow the link under the cursor in a documentation view
 function M.follow_link()
     local buf = vim.api.nvim_get_current_buf()
@@ -299,7 +276,8 @@ function M.follow_link()
                 vim.fn.bufload(target_buf)
                 vim.bo[target_buf].buflisted = true
                 vim.api.nvim_win_set_buf(0, target_buf)
-                goto_char(link.target.offset)
+                local lnum, col = Protocol.char_pos(vim.api.nvim_buf_get_lines(0, 0, -1, false), link.target.offset)
+                vim.api.nvim_win_set_cursor(0, { lnum, col - 1 })
             end
             return
         end

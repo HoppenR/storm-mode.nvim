@@ -4,6 +4,7 @@ local M = {}
 
 local Complete = require('storm-mode.complete')
 local Names = require('storm-mode.names')
+local Protocol = require('storm-mode.protocol')
 
 ---Positions in Storm's own (C++) code start with this, followed by the header
 local CPP_SOURCE = 'source for compiler:'
@@ -18,7 +19,7 @@ local CPP_SOURCE = 'source for compiler:'
 ---@return storm-mode.definition.location[] files definitions that can be opened
 ---@return string[] cpp headers of definitions in Storm's C++ code
 function M.locations(name, bufnr)
-    local docs = Names.docs(name, Complete.context(bufnr), Names.use_prefixes(bufnr)) or {}
+    local docs = Names.lookup(name, bufnr)
     local files, cpp = {}, {}
     for _, doc in ipairs(docs) do
         local pos = doc[6]
@@ -33,27 +34,7 @@ function M.locations(name, bufnr)
     return files, cpp
 end
 
----Line and column of a character offset in a file (from its buffer if loaded)
----@param file string
----@param offset integer
----@return integer row 1-based
----@return integer col 1-based byte column
-function M.position(file, offset)
-    local buf = vim.fn.bufnr(file)
-    local lines = (buf ~= -1 and vim.api.nvim_buf_is_loaded(buf)) and vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-        or vim.fn.readfile(file)
-    local remaining = offset
-    for i, line in ipairs(lines) do
-        local chars = vim.str_utfindex(line, 'utf-32')
-        if remaining <= chars then return i, vim.str_byteindex(line, 'utf-32', remaining, false) + 1 end
-        remaining = remaining - chars - 1 -- and the newline
-    end
-    return math.max(#lines, 1), 1
-end
-
----'tagfunc' for storm-mode buffers: <C-]> (the name under the cursor, with
----dots), :tag {name}, :tselect for overloads. Falls back to tags files when
----Storm doesn't know the name.
+---'tagfunc' for storm-mode buffers; falls back to tags files
 ---@param pattern string
 ---@param flags string
 ---@return table[]|vim.NIL
@@ -68,7 +49,7 @@ function M.tagfunc(pattern, flags)
     if #files == 0 then return vim.NIL end
     local tags = {}
     for _, loc in ipairs(files) do
-        local row, col = M.position(loc.file, loc.offset)
+        local row, col = Protocol.char_pos(Protocol.file_lines(loc.file) or {}, loc.offset)
         table.insert(
             tags,
             { name = pattern, filename = loc.file, cmd = string.format('call cursor(%d, %d)', row, col) }

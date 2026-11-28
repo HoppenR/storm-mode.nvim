@@ -157,7 +157,7 @@ function M.on_complete_done(item, reason)
     if not data.storm.fn then
         -- Storm completes a function without parameters like any name: ask
         local Names = require('storm-mode.names')
-        local docs = Names.docs(item.word, M.context(bufnr), Names.use_prefixes(bufnr)) or {}
+        local docs = Names.lookup(item.word, bufnr)
         if not vim.iter(docs):any(Names.is_function) then return end
         params = false
     end

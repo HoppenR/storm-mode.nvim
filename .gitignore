@@ -6,3 +6,8 @@ tmp/
 _nix_profile*
 result
 result-*
+
+# Lux
+.lux/
+lux.lock
+/*.rockspec

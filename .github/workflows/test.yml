@@ -4,13 +4,18 @@ on:
   push:
     branches: [main]
 
-# Storm comes from the storm-mode Cachix cache; a job that has to build it
-# (new Storm or nixpkgs) pushes it. Pull requests from forks only pull.
+# Storm comes from the storm-mode Cachix cache; a job that has to build it pushes it
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
-  # Builds Storm if the cache doesn't have it (with its test suite) and pushes
-  # it, then `nix flake check`: lint (StyLua, selene, lua-language-server) and
-  # storm-mode's tests against the Storm and Neovim pinned by the flake
+  # Builds Storm if the cache doesn't have it, then `nix flake check`
   nix:
     name: Nix build and checks (${{ matrix.runner }})
     strategy:
@@ -25,20 +30,18 @@ jobs:
         with:
           name: storm-mode
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          # Not the Storm source checkout (264 MiB, fetchgit output "storm-<rev>")
+          # Not the Storm source checkout (fetchgit output "storm-<rev>")
           pushFilter: "-storm-[0-9a-f]{7}$"
       - run: nix flake check --print-build-logs
 
-  # The test suite on the Neovim versions storm-mode supports. Storm comes from
-  # the flake: distribution packages are too old (Ubuntu 24.04 has 0.6.20).
+  # The tests on the supported Neovim versions, with Lux
   neovim:
-    # After the nix job has built and pushed Storm (if needed), so it's built once
     needs: nix
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        nvim_version: [v0.12.0, stable, nightly] # 0.12.0: the minimum storm-mode supports
+        nvim_version: [v0.12.0, stable, nightly] # v0.12.0: the minimum
     continue-on-error: ${{ matrix.nvim_version == 'nightly' }}
     steps:
       - uses: actions/checkout@v7
@@ -53,6 +56,13 @@ jobs:
           nix build .#storm-lang --out-link storm
           echo "STORM_COMPILER=$PWD/storm/bin/storm" >> "$GITHUB_ENV"
           echo "STORM_ROOT=$PWD/storm/lib/storm/" >> "$GITHUB_ENV"
-      - uses: lumen-oss/nvim-busted-action@v1
+      - name: Lux (from the flake's nixpkgs)
+        run: |
+          echo "$(nix build --inputs-from . nixpkgs#lux-cli --no-link --print-out-paths)/bin" >> "$GITHUB_PATH"
+          # Lux builds its own Lua to install busted and nlua
+          sudo apt-get install -y libreadline-dev
+      - uses: rhysd/action-setup-vim@v1
         with:
-          nvim_version: ${{ matrix.nvim_version }}
+          neovim: true
+          version: ${{ matrix.nvim_version }}
+      - run: lx --no-luarc test

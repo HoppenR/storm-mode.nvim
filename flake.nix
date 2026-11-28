@@ -151,6 +151,7 @@
                 luajitPackages.busted
                 luajitPackages.nlua
                 stormLang
+                lux-cli
               ]
               ++ lint-tools pkgs;
 

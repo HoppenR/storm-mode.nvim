@@ -29,8 +29,8 @@ the [Storm](https://storm-lang.org/) compiler, for all of Storm's languages.
 - [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.8.2 or newer.
   Distribution packages can be older (Ubuntu 24.04 ships 0.6.20); with Nix,
   `nix build .#storm-lang` builds a supported version.
-- [**`busted`**](https://lunarmodules.github.io/busted/) and
-  [**`nlua`**](https://github.com/mfussenegger/nlua) (for testing!)
+- For testing: [**`Lux`**](https://lux.lumen-labs.org/), or Nix (see
+  Testing below).
 
 ## - Installation - :package:
 
@@ -40,6 +40,15 @@ Use your favorite method of installation.
 <summary>Rocks.nvim</summary>
 
 Run `:Rocks install storm-mode.nvim`.
+
+</details>
+
+<details>
+<summary>Lux</summary>
+
+```bash
+lx --preset nvim install storm-mode.nvim
+```
 
 </details>
 
@@ -80,6 +89,20 @@ nix.settings = {
 
 </details>
 
+<details>
+<summary>Manually (release zip)</summary>
+
+Each [release](https://github.com/HoppenR/storm-mode.nvim/releases) has a
+`storm-mode.nvim-vX.Y.Z.zip`. The `storm-mode.nvim` folder in it is the whole
+plugin. Either copy the folder to `~/.local/share/nvim/site/pack/storm/start/`,
+or keep it anywhere and add to `~/.config/nvim/init.lua`:
+
+```lua
+vim.opt.runtimepath:append('~/storm/storm-mode.nvim')
+```
+
+</details>
+
 > [!IMPORTANT]
 > `storm-mode.nvim` requires Storm to be installed on the system. Calling
 > `require('storm-mode').setup()` is optional; it's needed if Storm is
@@ -105,7 +128,7 @@ Run `:Storm start` in a buffer, or `:Storm global` to use storm-mode for all
 supported files. To always use it, add to your `init.lua`:
 
 ```lua
-require('storm-mode').setup({})
+require('storm-mode.commands')
 vim.cmd.Storm('global')
 ```
 
@@ -117,11 +140,13 @@ The tests run against a real Storm. With Nix, everything is provided:
 ```bash
 nix develop --command busted
 ```
-Otherwise, point the tests at your Storm and run `busted`:
+Otherwise, point the tests at your Storm and run them with
+[Lux](https://lux.lumen-labs.org/), which installs busted and nlua and runs
+them with the `nvim` on your `PATH` (`--no-luarc` leaves `.luarc.json` alone):
 ```bash
 export STORM_COMPILER="~/projects/storm-lang/storm"
 export STORM_ROOT="~/projects/storm-lang/root/"
-busted
+lx --no-luarc test
 ```
 
 ## - License - :balance_scale:

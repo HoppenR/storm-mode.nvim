@@ -1,0 +1,91 @@
+name: Release
+# Adds the storm-mode.nvim folder (with doc/tags) to the release that
+# release-please created, and publishes it to LuaRocks as the rock's source.
+# Pull requests that change the packaging only build and check it.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  # To publish a release again: run it from the tag ("Use workflow from")
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - lux.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  NAME: storm-mode.nvim-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+
+jobs:
+  package:
+    name: storm-mode.nvim folder
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release upload
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+      - name: Build
+        run: |
+          mkdir storm-mode.nvim
+          cp -r plugin lua doc LICENSE README.md storm-mode.nvim/
+          nvim --headless --clean -c 'helptags storm-mode.nvim/doc' -c q
+      - name: Check that Neovim loads the plugin and its help from the folder
+        run: |
+          cat > "$RUNNER_TEMP/check.lua" <<'EOF'
+          vim.opt.rtp:prepend(vim.fn.fnamemodify(arg[1], ':p'))
+          vim.cmd.runtime('plugin/storm-mode.lua')
+          assert(vim.fn.exists(':Storm') == 2, ':Storm is not defined')
+          vim.cmd.help('storm-mode.completion')
+          require('storm-mode.health').check()
+          EOF
+          nvim --clean -l "$RUNNER_TEMP/check.lua" storm-mode.nvim
+      - run: zip -qr "$NAME.zip" storm-mode.nvim
+      - name: Add to the GitHub release
+        if: github.ref_type == 'tag'
+        run: gh release upload "$GITHUB_REF_NAME" "$NAME.zip" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Keep for inspection
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: storm-mode.nvim
+
+  luarocks:
+    name: LuaRocks (Lux)
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Lux (from the flake's nixpkgs)
+        run: |
+          echo "$(nix build --inputs-from . nixpkgs#lux-cli --no-link --print-out-paths)/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y libreadline-dev
+      - name: Check lux.toml
+        if: github.ref_type != 'tag'
+        run: lx --no-luarc generate-rockspec && cat ./*.rockspec
+      - name: Upload
+        if: github.ref_type == 'tag'
+        run: lx --no-luarc upload --sign-protocol none
+        env:
+          LUX_API_KEY: ${{ secrets.LUX_API_KEY }}
+      - name: Check that the published rock installs as a Neovim plugin with its help
+        if: github.ref_type == 'tag'
+        working-directory: ${{ runner.temp }}
+        run: |
+          lx --no-luarc --preset nvim --tree "$RUNNER_TEMP/tree" --lua-version 5.1 \
+            install "storm-mode.nvim@${GITHUB_REF_NAME#v}"
+          plugin=$(echo "$RUNNER_TEMP"/tree/*/site/pack/lux/start/storm-mode.nvim)
+          ls -L "$plugin" "$plugin/doc"
+          test -f "$plugin/plugin/storm-mode.lua" && test -f "$plugin/lua/storm-mode.lua" && test -f "$plugin/doc/tags"

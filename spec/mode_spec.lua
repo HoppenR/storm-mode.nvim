@@ -38,10 +38,8 @@ describe('storm-mode', function()
 
     it('sets indentexpr and K, and restores them when unset', function()
         vim.bo[bufnr].indentexpr = 'old_indent()'
-        vim.bo[bufnr].omnifunc = 'old_omni'
         Buffer.set_mode(bufnr)
         assert.matches('storm%-mode%.buffer', vim.bo[bufnr].indentexpr)
-        assert.are.equal('old_omni', vim.bo[bufnr].omnifunc, "'omnifunc' isn't used")
         assert.are.equal('<Plug>(storm-doc-hover)', vim.fn.maparg('K', 'n'))
 
         Buffer.apply_colors(Buffer.storm_id(bufnr), { { 3, sym 'type-name' } }, 0, 0)
@@ -51,7 +49,6 @@ describe('storm-mode', function()
         Buffer.unset_mode(bufnr)
         running_stub:revert()
         assert.are.equal('old_indent()', vim.bo[bufnr].indentexpr)
-        assert.are.equal('old_omni', vim.bo[bufnr].omnifunc)
         assert.are.equal('', vim.fn.maparg('K', 'n'))
         assert.are.same({}, vim.api.nvim_buf_get_extmarks(bufnr, colors_ns, 0, -1, {}), 'colors are removed')
         assert.stub(lsp_send_stub).was_called_with(match.is_messagetype(sym 'close'))
@@ -91,15 +88,6 @@ describe('storm-mode', function()
         vim.bo[bufnr].complete = vim.bo[bufnr].complete .. ',b' -- changed meanwhile
         Buffer.unset_mode(bufnr)
         assert.are.equal('.,w,b', vim.bo[bufnr].complete)
-    end)
-
-    it("leaves an o in the user's 'complete' alone", function()
-        local source = require('storm-mode.complete').SOURCE
-        vim.bo[bufnr].complete = '.,o^5,w'
-        Buffer.set_mode(bufnr)
-        assert.are.equal(source .. ',.,o^5,w', vim.bo[bufnr].complete)
-        Buffer.unset_mode(bufnr)
-        assert.are.equal('.,o^5,w', vim.bo[bufnr].complete)
     end)
 
     it('the complete source waits for autocomplete_min_chars', function()

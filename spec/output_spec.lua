@@ -1,25 +1,26 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Storm's output can arrive while Neovim runs an 'omnifunc' or 'indentexpr'
--- (which wait for Storm's replies). Text is locked then (E565): windows can't
--- be opened, but messages and notifications can be shown.
+-- Output while text is locked (E565), as while completion or 'indentexpr'
+-- waits for Storm
 local Output = require('storm-mode.output')
 
----Run `fn` inside an omnifunc, where text is locked
+---Run `fn` inside a 'complete' source, like storm-mode's, where text is locked
 local function in_textlock(fn)
     local bufnr = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_set_current_buf(bufnr)
-    local ok, err = true, nil
-    package.loaded['storm-test-omnifunc'] = {
-        omnifunc = function(findstart)
+    local ok, err, locked
+    package.loaded['storm-test-source'] = {
+        source = function(findstart)
             if findstart == 1 then return 0 end
+            locked = not pcall(vim.api.nvim_buf_set_lines, bufnr, 0, -1, false, {})
             ok, err = pcall(fn)
             return {}
         end,
     }
-    vim.bo[bufnr].omnifunc = "v:lua.require'storm-test-omnifunc'.omnifunc"
-    vim.api.nvim_feedkeys(vim.keycode('i<C-x><C-o><Esc>'), 'tx', false)
+    vim.bo[bufnr].complete = "Fv:lua.require'storm-test-source'.source"
+    vim.cmd([[silent call feedkeys("i\<C-n>\<Esc>", 'tx')]])
     vim.api.nvim_buf_delete(bufnr, { force = true })
-    package.loaded['storm-test-omnifunc'] = nil
+    package.loaded['storm-test-source'] = nil
+    assert(locked, 'fn did not run with text locked')
     return ok, err
 end
 

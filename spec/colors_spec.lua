@@ -132,8 +132,7 @@ describe('colors from Storm', function()
     ---@type string[]
     local color_errors
 
-    ---apply_colors runs inside a vim.schedule callback, so its errors would only
-    ---be printed. Record them so tests can assert on them.
+    ---Errors in apply_colors (a vim.schedule callback, so only printed)
     local function find_color_call(edit_id)
         for _, call in ipairs(color_calls) do
             if call.edit_id == edit_id then return call end
@@ -156,8 +155,7 @@ describe('colors from Storm', function()
             what .. ': cached content out of sync with buffer'
         )
 
-        -- Neovim moves marks to (line_count, 0) when everything after them is
-        -- deleted, so that position is valid; anything beyond it is not.
+        -- (line_count, 0) is valid: marks end up there when the end is deleted
         local line_count = vim.api.nvim_buf_line_count(bufnr)
         for _, em in
             ipairs(
@@ -244,8 +242,7 @@ describe('colors from Storm', function()
         assert.are_equal(0, initial_call.start_ch, 'start_ch should be 0 for full-buffer coloring')
         assert.True(#initial_call.colors > 0, 'Storm should send at least one color span')
 
-        -- If before_each restored the content, Storm first answers with an
-        -- uncolored span and sends the colors for the same edit ~0.7s later
+        -- After a restore, Storm sends an uncolored span first, the colors later
         wait_condition(
             function()
                 return #vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, {}) > 0

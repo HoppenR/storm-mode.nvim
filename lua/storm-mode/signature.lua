@@ -1,5 +1,4 @@
----Signature help (i_<C-s>): the overloads of the function being called at the
----cursor, with the current parameter highlighted
+---Signature help (i_CTRL-S), with the current parameter highlighted
 local M = {}
 
 local Names = require('storm-mode.names')
@@ -21,9 +20,8 @@ local KEYWORDS = {
     ['or'] = true,
 }
 
----The call that `text` (everything up to the cursor) ends inside: the name before
----the unmatched `(`, and the number of the argument the cursor is in. Strings and
----comments are skipped.
+---The call that `text` (up to the cursor) ends inside: its name and argument
+---number. Strings and comments are skipped.
 ---@param text string
 ---@return string? name
 ---@return integer? argument 1-based
@@ -60,13 +58,12 @@ function M.find_call(text)
     end
     local open = stack[#stack]
     if open == nil or open.char ~= '(' then return nil end
-    local name = text:sub(1, open.pos - 1):match('([%a_][%w_.:]*)%s*$') -- core:clamp in Basic Storm
+    local name = text:sub(1, open.pos - 1):match('([%a_][%w_.:]*)%s*$')
     if name == nil or KEYWORDS[name] then return nil end
     return name, open.commas + 1, open.pos
 end
 
----Lines of the float (one per overload) and the byte range of the active
----parameter in each
+---Lines of the float, one per overload, and the active parameter in each
 ---@param docs any[] documentation entries
 ---@param argument integer
 ---@return string[] lines
@@ -94,8 +91,7 @@ function M.render(docs, argument)
     return lines, ranges
 end
 
----The call the cursor is in: its name, the argument the cursor is in, and the
----position of its `(` (0-based row and byte column), which identifies it
+---The call at the cursor: its name, argument number and the position of its `(`
 ---@param bufnr integer
 ---@return string? name
 ---@return integer? argument
@@ -140,7 +136,7 @@ local function highlight(argument)
     end
 end
 
----While typing: follow the argument the cursor is in, close when it leaves the call
+---Follow the argument while typing; close when the cursor leaves the call
 local function update()
     if float == nil then return end
     local name, argument, open = call_at_cursor(float.source)
@@ -151,9 +147,7 @@ local function update()
     highlight(argument --[[@as integer]])
 end
 
----Show the signatures of the call at the cursor in a float above it. It follows
----the argument being typed, and closes when the cursor leaves the call or
----insert mode.
+---Show the signatures of the call at the cursor in a float
 function M.show()
     local bufnr = vim.api.nvim_get_current_buf()
     local name, argument, open = call_at_cursor(bufnr)
@@ -176,7 +170,7 @@ function M.show()
     end
     local win = vim.api.nvim_open_win(buf, false, {
         relative = 'cursor',
-        anchor = 'SW', -- above the cursor line, like LSP signature help
+        anchor = 'SW', -- above the cursor
         row = 0,
         col = 0,
         width = math.min(width, vim.o.columns - 2),

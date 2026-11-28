@@ -1,8 +1,5 @@
--- Errors reported by Storm, as diagnostics and in the quickfix list. Storm
--- reports locations as character offsets:
---     @/path/to/file.bs(44-45): Syntax error: Unexpected '}'. Expected:
---       ";"
---     @./(2-3): Syntax error: ...      (an expression given to :Storm eval)
+-- Errors reported by Storm, as diagnostics and in the quickfix list. Locations
+-- are character offsets: `@/path/to/file.bs(44-45): Syntax error: ...`
 local M = {}
 
 local Lsp = require('storm-mode.lsp')
@@ -39,8 +36,7 @@ local function condense_expected(text, tokens)
     return text .. ' ' .. table.concat(shown, ', ') .. more
 end
 
----Find error locations in Storm's output. Locations that are not files (such
----as positions in an evaluated expression) are skipped.
+---Find error locations in files in Storm's output
 ---@param text string
 ---@return storm-mode.errors.item[]
 function M.parse(text)
@@ -98,8 +94,7 @@ local function to_diagnostic(item)
     }
 end
 
----Replace the diagnostics in `ns` of the files in `scope` and in `items`. Files
----that aren't open get an unloaded buffer.
+---Replace the diagnostics in `ns` of the files in `scope` and `items`
 ---@param ns integer
 ---@param items storm-mode.errors.item[]
 ---@param scope (integer|string)[] buffer numbers or paths
@@ -121,8 +116,7 @@ function M.set_diagnostics(ns, items, scope)
     end
 end
 
----Ask Storm for the first syntax error of a storm-mode buffer and update its
----diagnostics
+---Update a buffer's diagnostics with its first syntax error
 ---@param bufnr integer
 ---@param on_done? fun() called when the diagnostics are updated
 ---@return boolean sent false if the buffer is not in storm-mode
@@ -159,8 +153,7 @@ end
 local function quickfix_items()
     local items = {}
     for _, ns in ipairs({ M.syntax_ns, M.compile_ns }) do
-        -- Diagnostics can outlive their buffer, and
-        -- setqflist fails on an item for a buffer that doesn't exist (E92)
+        -- Diagnostics can outlive their buffer, and setqflist fails on those (E92)
         local diagnostics = vim.tbl_filter(
             function(d) return vim.api.nvim_buf_is_valid(d.bufnr) end,
             vim.diagnostic.get(nil, { namespace = ns })
@@ -170,13 +163,11 @@ local function quickfix_items()
     return items
 end
 
----Put Storm's diagnostics in the quickfix list and open it, replacing an
----existing "Storm errors" list (emptied and closed when there are no errors)
+---Put Storm's diagnostics in the quickfix list and open it (closed if empty)
 ---@return integer count number of entries
 function M.to_quickfix()
     local items = quickfix_items()
-    -- The list, the window and the message change together: the window may have
-    -- to wait for a text lock (E565), and the list shouldn't get ahead of it
+    -- The window may have to wait for a text lock: change everything together
     Output.when_unlocked(function()
         local ours = vim.fn.getqflist({ title = 0 }).title == QF_TITLE
         if #items == 0 then

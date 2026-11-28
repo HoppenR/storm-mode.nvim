@@ -108,8 +108,7 @@ describe('output capture', function()
         assert.are.equal('Storm exited', err)
     end)
 
-    ---Notifications containing `text` (late output of an earlier spec file's
-    ---Storm process may be notified too)
+    ---Notifications containing `text`
     local function notifications_with(text)
         return vim.tbl_filter(function(n) return n.msg:find(text, 1, true) ~= nil end, out.notifications)
     end

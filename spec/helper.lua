@@ -6,9 +6,7 @@ require('storm-mode').setup({
     root = os.getenv('STORM_ROOT'), -- default: "/usr/lib/storm/"
 })
 
------ SHARED FUNCTIONS -----
-
----Helper function to match the first element of a message
+---Matcher for a message with the given header
 ---@param expected {[1]: storm-mode.sym, ['n']: integer}
 ---@return fun(actual: storm-mode.lsp.message): boolean
 local function is_messagetype(_, expected)
@@ -29,9 +27,7 @@ require('luassert'):register('matcher', 'messagetype', is_messagetype)
 ---@diagnostic disable-next-line: lowercase-global
 StormTest = {}
 
----How long tests wait for Storm by default. Waits end as soon as their condition
----holds, so this only matters on slow machines (CI runners, a loaded system),
----e.g. when a :Storm run first compiles a package
+---How long tests wait for Storm; waits end once their condition holds
 StormTest.TIMEOUT_MS = 15000
 
 ---@return storm-mode.test.recording

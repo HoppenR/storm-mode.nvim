@@ -18,8 +18,7 @@ local function echoed_lines(out)
     return lines
 end
 
----Whether `expected` lines were echoed, in this order (output of earlier
----commands, e.g. a run that is still printing, may be echoed in between)
+---Whether `expected` lines were echoed in this order (others may come between)
 local function echoed_in_order(out, expected)
     local i = 1
     for _, line in ipairs(echoed_lines(out)) do

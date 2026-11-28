@@ -8,8 +8,7 @@ local sym = require('storm-mode.protocol').sym
 
 local REPL_TIMEOUT_MS = 5000
 
----The REPL that is used: Basic Storm's. Storm keeps one per language for the
----whole process, shared by all evaluations (:Storm eval and the REPL buffer).
+---The REPL that is used; Storm has one per language, for the whole process
 M.REPL = 'bs'
 
 ---File name of a buffer, or nil for buffers without a file
@@ -21,14 +20,14 @@ local function file_name(bufnr)
     return name
 end
 
----REPLs the running Storm process offers: one per language package with a REPL
+---REPLs the running Storm offers
 ---@return string[]
 function M.repls()
     local reply = Lsp.request_sync({ sym 'repl-available' }, REPL_TIMEOUT_MS)
     return vim.tbl_filter(function(r) return type(r) == 'string' end, reply or {})
 end
 
----`:Storm repl list`: show the REPLs of the running Storm (storm-mode uses M.REPL)
+---`:Storm repl list`
 function M.list_repls()
     if not Lsp.is_running() then
         Output.notify('not running, see :Storm start', vim.log.levels.WARN)
@@ -80,8 +79,7 @@ function M.evaluate(expr, opts)
     })
 end
 
----`:Storm eval`: evaluate an expression (prompts if `expr` is empty). It's added
----to the REPL buffer if there is one, and echoed unless that buffer is shown.
+---`:Storm eval`: evaluate an expression (prompts if `expr` is empty)
 ---@param expr? string
 function M.eval(expr)
     if expr == nil or expr == '' then
@@ -122,10 +120,7 @@ local function current_file() return require('storm-mode.buffer').storm_id(vim.a
 local RUN_QUIET_MS = 300
 
 ---Run all public functions without parameters in the current file, or the one
----closest to the cursor. Running one function is answered with its result,
----which marks the end of its output. Running all happens asynchronously in
----Storm without a reply, so output that belongs to no other command is treated
----as output of the run, until the next run.
+---at the cursor. Running all gets no reply: it takes output of no other command.
 ---@param at_cursor boolean
 function M.run(at_cursor)
     local file = current_file()
@@ -206,8 +201,7 @@ function M.reload_buffer()
     reload({ file }, { vim.api.nvim_get_current_buf() })
 end
 
----Reload the package (directory) of the current buffer; Storm reads it from
----disk, so modified buffers in it are written first
+---Reload the package of the current buffer from disk, writing modified buffers
 function M.reload_package()
     local name = file_name(vim.api.nvim_get_current_buf())
     if name == nil then
@@ -223,8 +217,7 @@ function M.reload_package()
     reload({ dir .. '/' }, files)
 end
 
----Reload files: storm-mode buffers with their content, others from disk (written
----first if modified)
+---Reload files: storm-mode buffers with their content, others from disk
 ---@param files string[] file names (expanded like |expand()|, e.g. `%`)
 function M.reload_files(files)
     local Buffer = require('storm-mode.buffer')

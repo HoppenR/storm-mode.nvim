@@ -85,8 +85,7 @@ function M.configure(opts)
         vim.validate('include[' .. i .. '].path', inc.path, 'string')
         vim.validate('include[' .. i .. '].package', inc.package, 'string')
     end
-    -- Later calls (e.g. from a project's .nvim.lua) change only the given options.
-    -- Lists are replaced, not merged
+    -- Only the given options change; lists are replaced
     local current = options or default_options
     options = vim.tbl_deep_extend('force', current, opts)
     options.include = opts.include or current.include

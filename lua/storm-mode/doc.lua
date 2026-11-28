@@ -329,8 +329,7 @@ function M.show(name, context)
     end
 end
 
----Show documentation for the name under the cursor in a floating window, or
----move into the window if it is open
+---Documentation for the name under the cursor in a float, or move into it
 function M.hover()
     if float and vim.api.nvim_win_is_valid(float.win) then
         vim.api.nvim_set_current_win(float.win)
@@ -362,8 +361,7 @@ function M.hover()
     resize_float(win, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
     float = { win = win, buf = buf }
 
-    -- Close when the cursor moves in the source buffer. (Entering the float
-    -- fires BufLeave/WinLeave in the source, so those can't be used.)
+    -- On CursorMoved: entering the float fires BufLeave/WinLeave in the source
     vim.api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'InsertEnter' }, {
         buffer = vim.api.nvim_get_current_buf(),
         callback = function()

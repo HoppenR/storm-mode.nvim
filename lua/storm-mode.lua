@@ -19,8 +19,7 @@ local M = {}
 ---@field var-name? string
 ---@field type-name? string
 
----Whether Storm is running, for a statusline. Changes are announced with the
----autocommands `User StormStarted` and `User StormStopped`.
+---Whether Storm is running, e.g. for a statusline
 ---@return 'running'|'stopped'
 function M.status() return require('storm-mode.lsp').is_running() and 'running' or 'stopped' end
 
@@ -31,8 +30,7 @@ function M.setup(opts)
     Config.configure(opts)
 end
 
--- :Storm and the <Plug> mappings (also loaded by plugin/storm-mode.lua), for
--- setups that require the module without sourcing plugin/
+-- Expose :Storm and the <Plug> mappings
 require('storm-mode.commands')
 
 return M

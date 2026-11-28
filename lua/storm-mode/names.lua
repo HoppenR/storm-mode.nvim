@@ -1,16 +1,14 @@
----Looking up names in Storm, as a Basic Storm file sees them. Storm resolves a
----name in a package (the context) and `core`, but doesn't know the file's `use`
----statements: unqualified names are also tried in each `use`d package.
+---Looking up names as a file sees them: Storm doesn't know a file's `use`
+---statements, so unqualified names are also tried in each used package
 local M = {}
 
 local Lsp = require('storm-mode.lsp')
 local sym = require('storm-mode.protocol').sym
 
----Milliseconds to wait for documentation; Storm may have to compile a package
+---Milliseconds to wait for documentation
 local DOC_TIMEOUT_MS = 3000
 
----Whether a buffer writes names in Basic Storm's notation (`core:io:Url`
----rather than Storm's `core.io.Url`): .bs files and the REPL buffer
+---Whether a buffer uses Basic Storm's `core:io:Url` notation
 ---@param bufnr integer
 ---@return boolean
 function M.basic_storm(bufnr)
@@ -24,8 +22,7 @@ end
 ---@return string
 function M.to_storm(name) return (name:gsub(':', '.')) end
 
----Package prefixes from the `use` statements in a buffer: `use core:io;` gives
----"core.io.". In the REPL buffer, `bs> use core:io` (the top loop's form) too.
+---Package prefixes from a buffer's `use` statements: `use core:io;` gives `core.io.`
 ---@param bufnr integer
 ---@return string[]
 function M.use_prefixes(bufnr)
@@ -43,21 +40,18 @@ function M.use_prefixes(bufnr)
     return prefixes
 end
 
----Whether a name says which package it is in (`core.io.Url`). Dots in parameter
----types (`print(core.Str)`) don't count.
+---Whether a name includes its package (`core.io.Url`)
 ---@param name string
 ---@return boolean
 function M.is_qualified(name) return name:match('^[^(]*'):find('.', 1, true) ~= nil end
 
----A member signature without the object it's called on: `toS(core.Object)` → `toS()`
+---A member signature without its object parameter
 ---@param signature string
 ---@return string
 local function without_this(signature) return (signature:gsub('%(([^,()]*),?%s*', '(', 1)) end
 
----Completions for `query` (Storm's notation), and for an unqualified query also
----those in each `use`d package (as written, without the package). When nothing
----matches `x.y`, `x` is taken for an object: members every object has
----(core.Object: `toS`, ...).
+---Completions for `query`, also in each used package. If nothing matches
+---`x.y`, the members every object has.
 ---@param query string
 ---@param bufnr integer
 ---@param timeout_ms? integer
@@ -94,8 +88,7 @@ local function lookup(query, bufnr, timeout_ms)
     return names
 end
 
----Completions for `query` as typed. In Basic Storm's notation (`core:io:U`) Storm
----is asked in its own (`core.io.U`), and answers come back as typed (`core:io:Url`).
+---Completions for `query` as typed, in the buffer's notation
 ---@param query string
 ---@param bufnr integer
 ---@param timeout_ms? integer
@@ -128,13 +121,12 @@ function M.documentation(name, context)
     if reply == nil then return nil, err end
     local docs = reply[1]
     if type(docs) ~= 'table' then
-        return {} -- (documentation nil): no such name
+        return {} -- no such name
     end
     return docs
 end
 
----Whether a documentation entry is a function: functions have a return type
----note (`->`), also without parameters; types and packages don't
+---Whether a documentation entry is a function (it has a `->` note)
 ---@param doc any[]
 ---@return boolean
 function M.is_function(doc)
@@ -145,10 +137,7 @@ function M.is_function(doc)
     return false
 end
 
----Documentation for a name as written in a file: the name itself and, if it's
----unqualified, the name in each of `prefixes` (from M.use_prefixes). A function
----outside the context's package is only found with its parameters
----(`print(core.Str)`): those are found through completion.
+---Documentation for a name as written in a file, also looked up in `prefixes`
 ---@param name string
 ---@param context string
 ---@param prefixes? string[]

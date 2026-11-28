@@ -24,24 +24,22 @@ M.supported_ft = {}
 local sbuf_to_buf = {}
 ---@type table<integer, integer>
 local buf_to_sbuf = {}
----Current content using Neovim's byte model: every line, including the last,
----is terminated by '\n'. This matches the offsets reported by on_bytes.
+---Current content; every line ends in '\n', as on_bytes counts
 ---@type table<integer, string>
 local bufcontents = {}
 ---@type table<integer, table<integer,string>>  -- bufnr → {[edit_id]=content after that edit}
 local buf_snapshots = {}
 ---@type table<integer, {id:integer,byte_offset:integer,old_len:integer,new_len:integer}[]>
 local edit_log = {}
----Last edit id sent to Storm per buffer. 0 is the `open` message. Ticks are not
----used because one undo fires several on_bytes callbacks with the same tick.
+---Last edit id sent to Storm per buffer (0: `open`). Not changedtick: one undo
+---fires several on_bytes callbacks with the same tick.
 ---@type table<integer, integer>
 local last_edit_id = {}
 ---Changes recorded by on_bytes, not yet sent to Storm (see M.flush)
 ---@type table<integer, {old_start:integer,old_end:integer,new_start:integer,new_end:integer,text:string}[]>
 local pending_hunks = {}
----Identifies the current nvim_buf_attach listener of a buffer. Detaching is
----lazy (the listener returns true on its next call), so a listener from an
----earlier set_mode can still be attached; it must ignore changes.
+---The current nvim_buf_attach listener per buffer. Detaching is lazy, so older
+---listeners can still be called; they ignore changes.
 ---@type table<integer, table>
 local attach_token = {}
 ---Buffer options and mappings replaced by set_mode, restored by unset_mode
@@ -50,15 +48,15 @@ local saved_settings = {}
 ---Last cursor position sent with `open` or `point`
 ---@type table<integer, integer>
 local last_point = {}
+---Counts scheduled syntax checks per buffer; only the latest one runs
+---@type table<integer, integer>
+local check_generation = {}
+---@type integer
 local next_sbufnr = 1
 
 local POINT_DISTANCE = 500
 local INDENT_TIMEOUT_MS = 500
----Milliseconds after the last change before checking a buffer for syntax errors
 local CHECK_DELAY_MS = 500
----Counts scheduled syntax checks per buffer; only the latest one runs
----@type table<integer, integer>
-local check_generation = {}
 
 ---Check a buffer for syntax errors (diagnostics) once changes have settled
 ---@param bufnr integer
@@ -75,10 +73,8 @@ local function schedule_check(bufnr)
 end
 local MAX_SNAPSHOTS = 64
 
--- Transform a 0-based byte offset from the snapshot at edit_id forward to the
--- current buffer state by replaying every edit log entry with id > edit_id.
--- Returns nil if the offset falls inside a replaced range (a later edit deleted
--- those bytes; Storm will re-colour that region in its own response).
+---A byte offset in the snapshot at edit_id, in the current buffer; nil if a
+---later edit replaced it
 local function transform_byte_offset(log, edit_id, offset)
     for _, e in ipairs(log) do
         -- Edits that end before the offset shift it; edits after it don't matter
@@ -92,8 +88,7 @@ local function transform_byte_offset(log, edit_id, offset)
     return offset
 end
 
----Iterate adv_amt characters in data and return the new (line, line_byte, byte)
----assuming byte b is at (line, line_byte)
+---Advance `adv_amt` characters from `byte`, which is at (line, line_byte)
 ---@param data string the data to iterate over
 ---@param line integer the line to start at
 ---@param line_byte integer the byte offset into the line
@@ -127,9 +122,7 @@ local function charadv_bytepos(data, line, line_byte, byte, adv_amt)
     return line, line_byte, byte
 end
 
--- Advance a (row, col, byte_1based) cursor through content until
--- byte_1based == target_1based, tracking newlines.
--- Use for monotonically increasing targets; reset to (0,0,1) if going backward.
+---Advance a (row, col, byte) cursor through content to the target byte (forward only)
 local function advance_to_byte(content, row, col, byte_1based, target_1based)
     while byte_1based < target_1based do
         if content:byte(byte_1based) == 0x0A then
@@ -148,9 +141,8 @@ end
 ---@return string
 local function read_buffer(bufnr) return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), '\n') .. '\n' end
 
----Whether `lhs` is mapped in the buffer or globally. A global mapping with the
----description `default_desc` is one of Neovim's defaults, which storm-mode may
----replace in its buffers (e.g. i_CTRL-S for LSP signature help).
+---Whether `lhs` is mapped in the buffer or globally, not counting Neovim's
+---default with the description `default_desc`
 ---@param bufnr integer
 ---@param mode string
 ---@param lhs string
@@ -175,8 +167,7 @@ local function map_unless_mapped(bufnr, mode, lhs, rhs, desc, default_desc)
     return true
 end
 
----nvim_buf_get_text that accepts the end-of-buffer position (line_count, 0)
----which on_bytes uses for ranges that include the last line's newline.
+---nvim_buf_get_text that accepts on_bytes' end-of-buffer position (line_count, 0)
 ---@return string
 local function get_text(bufnr, start_row, start_col, end_row, end_col)
     local line_count = vim.api.nvim_buf_line_count(bufnr)
@@ -220,8 +211,7 @@ function M.global_set_mode(action)
     end
 end
 
----Set storm-mode for current buffer if the extension is supported according to
----the compiler, does not attempt to start the compiler if it is not running
+---Set storm-mode for a buffer if Storm supports its extension (without starting Storm)
 ---@param bufnr integer
 function M.set_mode_if_supported(bufnr)
     if buf_to_sbuf[bufnr] ~= nil then return end
@@ -255,8 +245,7 @@ local function char_at(bufnr, row, col)
     return vim.str_utfindex(content, 'utf-32', math.min(byte, #content), false)
 end
 
----Character offset of the cursor in a window showing the buffer (the current
----window if it does), or 0
+---Character offset of the cursor in a window showing the buffer, or 0
 ---@param bufnr integer
 ---@return integer
 function M.cursor_char(bufnr)
@@ -307,7 +296,7 @@ end
 ---Remove all syntax coloring from the current buffer
 function M.debug_uncolor() vim.api.nvim_buf_clear_namespace(vim.api.nvim_get_current_buf(), ns_id, 0, -1) end
 
----Set mode for buf or current buffer
+---Turn on storm-mode for a buffer
 ---@param bufnr integer
 function M.set_mode(bufnr)
     if buf_to_sbuf[bufnr] ~= nil then
@@ -317,8 +306,7 @@ function M.set_mode(bufnr)
     -- Start first: starting re-opens the other storm-mode buffers
     Lsp.start()
 
-    -- Storm code is indented with tabs shown 4 wide. Set before 'filetype', so
-    -- that the user's FileType autocommands take precedence.
+    -- Before 'filetype', so that the user's FileType autocommands take precedence
     local bo = vim.bo[bufnr]
     local indent = { tabstop = bo.tabstop, shiftwidth = bo.shiftwidth }
     if Config.indent_width then
@@ -358,8 +346,7 @@ function M.set_mode(bufnr)
     end
     bo.indentexpr = "v:lua.require'storm-mode.buffer'.indentexpr()"
     bo.tagfunc = "v:lua.require'storm-mode.definition'.tagfunc"
-    -- Like Neovim's LSP client, unless the keys are already mapped: K shows
-    -- documentation, gd goes to the definition, i_CTRL-S shows signatures
+    -- K, gd and i_CTRL-S like Neovim's LSP client, unless already mapped
     for _, map in ipairs({
         { 'n', 'K', '<Plug>(storm-doc-hover)', 'Storm: documentation for the name under the cursor' },
         { 'n', 'gd', '<Plug>(storm-definition)', 'Storm: go to the definition' },
@@ -375,8 +362,7 @@ function M.set_mode(bufnr)
             table.insert(saved.mapped, { map[1], map[2] })
         end
     end
-    -- Storm names for CTRL-N and 'autocomplete' (first: 'autocomplete' gives
-    -- earlier sources more time)
+    -- First: 'autocomplete' gives earlier sources more time
     local source = require('storm-mode.complete').SOURCE
     vim.api.nvim_buf_call(bufnr, function() vim.opt_local.complete:prepend(source) end)
     saved_settings[bufnr] = saved
@@ -443,15 +429,11 @@ function M.unset_mode(bufnr)
     pending_hunks[bufnr] = nil
 
     if Lsp.is_running() then Lsp.send({ sym 'close', sbufnr }) end
-    -- on_bytes returns true on the next change to self-detach (lazy).
-    -- on_detach fires immediately if the buffer is deleted/unloaded.
+    -- Detaching is lazy (on_bytes returns true); on_detach fires on unload
 end
 
----Merge one on_bytes change into the pending hunks of a buffer.
----Hunks are non-overlapping and sorted; each maps a range of the content before
----the batch (old_*) to a range of the current buffer (new_*). Changes that
----overlap or touch an existing hunk are merged into it, because the text of
----the intermediate state cannot be recovered.
+---Merge an on_bytes change into the pending hunks (sorted, non-overlapping: old_*
+---before the batch, new_* now). Touching changes merge: the text between is lost.
 ---@param hunks {old_start:integer,old_end:integer,new_start:integer,new_end:integer}[]
 ---@param s integer 0-based start byte in current coordinates
 ---@param old_len integer bytes removed
@@ -517,8 +499,7 @@ local function record_change(hunks, s, old_len, new_len)
     end
 end
 
----Total size of the buffer in the on_bytes byte model (final '\n' always counted,
----unlike nvim_buf_get_offset(buf, line_count) which drops it for 'noeol')
+---Buffer size as on_bytes counts it: with the final '\n', also for 'noeol'
 local function buffer_size(bufnr)
     local last = vim.api.nvim_buf_line_count(bufnr) - 1
     return vim.api.nvim_buf_get_offset(bufnr, last) + #vim.api.nvim_buf_get_lines(bufnr, last, last + 1, true)[1] + 1
@@ -542,8 +523,7 @@ local function offset_to_pos(bufnr, offset)
     return lo, col
 end
 
----Send one edit to Storm and update the cached content, snapshot and edit log.
----The range is in the coordinates of the current cached content.
+---Send one edit (in cached-content offsets); update the cache, snapshot and log
 ---@param bufnr integer
 ---@param byte_offset integer 0-based
 ---@param old_len integer
@@ -583,13 +563,11 @@ local function send_edit(bufnr, byte_offset, old_len, newstr)
     last_point[bufnr] = startchar -- Storm takes an edit's start as the cursor position
 end
 
----Send the changes recorded since the last flush, reading their text from the
----buffer. Anything that reads the cached content must call this first.
+---Send the recorded changes. Call before reading the cached content.
 ---@param bufnr integer
 function M.flush(bufnr)
     if pending_hunks[bufnr] == nil then return end
-    -- A newly started Storm gets the whole buffer from the start hook (which
-    -- drops the pending changes), so start it before computing any edit.
+    -- A new Storm gets the whole buffer from the start hook: start it first
     Lsp.start()
     local hunks = pending_hunks[bufnr]
     pending_hunks[bufnr] = nil
@@ -614,10 +592,8 @@ function M.flush(bufnr)
     end
 end
 
----nvim_buf_attach on_bytes callback. Only records the change: during undo/redo
----Neovim fires it after the whole undo block is applied, so the text of a
----single change can't be read here (see M.flush). Ticks aren't unique per
----callback during undo either, hence our own edit ids.
+---on_bytes: only records the change. During undo it fires after the whole block
+---is applied, so the text is read later (M.flush).
 ---@param bufnr integer
 ---@param byte_offset integer absolute 0-based byte offset of the change
 ---@param old_end_byte integer bytes removed
@@ -655,8 +631,7 @@ function M.quit()
     Lsp.stop()
 end
 
----@type table<integer, integer> last cursor position sent with `point`
-
+---CursorMoved: tell Storm when the cursor has moved far
 ---@param opts vim.AutocmdOpts
 function M.auto_update_cursor(opts)
     local bufnr = opts.buf
@@ -725,8 +700,7 @@ function M.debug_content()
     debug_request(function(sbufnr) return { sym 'debug', sbufnr, vim.NIL } end)
 end
 
----Delete extmarks that overlap the range, ignoring marks that only touch it.
----Empty marks inside the range (left behind by deletions) are deleted too.
+---Delete extmarks overlapping the range (not just touching it), and empty ones in it
 local function clear_range(bufnr, start_row, start_col, end_row, end_col)
     local marks = vim.api.nvim_buf_get_extmarks(
         bufnr,
@@ -745,9 +719,8 @@ local function clear_range(bufnr, start_row, start_col, end_row, end_col)
     end
 end
 
----Color the buffer using Storm's response for a past or current buffer state.
----Positions from Storm (which are codepoint offsets in the snapshot at edit_id)
----are transformed to byte positions in the current buffer via the edit log.
+---Color the buffer with Storm's colors for the snapshot at edit_id, mapped to the
+---current buffer through the edit log
 ---@param sbufnr integer
 ---@param colors [integer, storm-mode.sym|vim.NIL][] spans; nil means no color
 ---@param edit_id integer the edit id we sent with the edit (0 for open)
@@ -762,7 +735,7 @@ function M.apply_colors(sbufnr, colors, edit_id, start_ch)
     if not snaps or not log then return end
 
     local snap = snaps[edit_id]
-    if snap == nil then return end -- snapshot evicted (too many rapid edits)
+    if snap == nil then return end -- snapshot evicted
 
     local current = bufcontents[bufnr]
     local line_count = vim.api.nvim_buf_line_count(bufnr)
@@ -795,19 +768,17 @@ function M.apply_colors(sbufnr, colors, edit_id, start_ch)
             cur_row, cur_col, cur_byte = advance_to_byte(current, cur_row, cur_col, cur_byte, cur_end_0 + 1)
             local end_row, end_col = cur_row, cur_col
 
-            -- A span covering the final '\n' ends at (line_count, 0), which
-            -- the extmark API rejects: clamp to the end of the last line.
+            -- Extmarks can't end at (line_count, 0): end at the last line instead
             if end_row >= line_count then
                 end_row = line_count - 1
                 end_col = #vim.api.nvim_buf_get_lines(bufnr, end_row, end_row + 1, true)[1]
             end
 
             if start_row < line_count then
-                -- Uncolored spans clear old colors, like Emacs's storm-set-color
+                -- Uncolored spans clear old colors
                 clear_range(bufnr, start_row, start_col, end_row, end_col)
                 if hl ~= vim.NIL then
-                    -- Default gravity: text typed at the edge of a token doesn't
-                    -- get its color; Storm colors the new text itself.
+                    -- Default gravity: text typed next to a token doesn't get its color
                     vim.api.nvim_buf_set_extmark(bufnr, ns_id, start_row, start_col, {
                         hl_group = Config.highlights[tostring(hl)],
                         end_row = end_row,
@@ -818,9 +789,8 @@ function M.apply_colors(sbufnr, colors, edit_id, start_ch)
         end
     end
 
-    -- Prune what no future color message can refer to. Storm answers in edit
-    -- order, but may send several color messages for one edit (and `color`
-    -- requests are answered for the latest edit), so keep this edit's snapshot.
+    -- Prune what later color messages can't refer to. Storm may send several for
+    -- one edit, so keep this edit's snapshot.
     for id in pairs(snaps) do
         if id < edit_id then snaps[id] = nil end
     end

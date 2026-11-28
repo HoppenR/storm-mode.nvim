@@ -8,9 +8,7 @@ local RETRY_MS = 20
 ---@return boolean
 local function is_textlock(err) return tostring(err):find('E565', 1, true) ~= nil end
 
----Run `fn` now, or as soon as text is no longer locked (E565): windows can't be
----opened while completion or 'indentexpr' waits for Storm. Timers run inside
----those waits, so the retry works there too.
+---Run `fn` now, or once text is no longer locked (E565)
 ---@param fn fun()
 function M.when_unlocked(fn)
     local ok, err = pcall(fn)
@@ -34,8 +32,6 @@ function M.trim(text) return (text:gsub('\r\n', '\n'):gsub('\n+$', '')) end
 function M.echo(text, opts)
     opts = opts or {}
     text = M.trim(text)
-    -- Storm's output arrives in arbitrary pieces; a piece can be only the
-    -- indentation of a line, which is not worth a message of its own
     if text:match('^%s*$') then return end
     vim.api.nvim_echo({ { text, opts.hl } }, true, { kind = opts.kind })
 end
@@ -49,13 +45,11 @@ function M.notify(text, level)
     vim.notify('Storm: ' .. text, level or vim.log.levels.INFO)
 end
 
----Notification level for a piece of Storm output: errors while processing a
----message are errors, warnings are warnings, everything else is information
+---Notification level for a piece of Storm output
 ---@param text string
 ---@return integer
 function M.level_of(text)
     if text:find('While processing', 1, true) or text:find('[%a ]+ error:') then return vim.log.levels.ERROR end
-    -- "Warning: No package found ...", "WARNING storm::...: The file ... is not in a package"
     if text:lower():find('warning', 1, true) then return vim.log.levels.WARN end
     return vim.log.levels.INFO
 end
@@ -63,8 +57,7 @@ end
 ---Milliseconds within which streamed lines are shown together
 local BATCH_MS = 50
 
----Collects streamed output (arriving in arbitrary pieces) and hands it on in
----blocks of the whole lines that arrived within BATCH_MS
+---Collects streamed output and hands it on in blocks of whole lines
 ---@class storm-mode.output.stream
 ---@field private partial string text after the last newline
 ---@field private pending string[] whole lines not handed on yet

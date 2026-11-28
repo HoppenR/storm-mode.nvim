@@ -15,7 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # A push with the default token wouldn't run the tests on the new commit
           token: ${{ secrets.BOT_PAT }}
       - uses: cachix/install-nix-action@v32
       - name: Prefetch the Storm source

@@ -1,6 +1,4 @@
----The REPL buffer (`:Storm repl`): a prompt buffer for Storm's Basic Storm REPL.
----Storm keeps one REPL per process, so there is one buffer, tied to the running
----Storm: it's cleared when a new Storm process starts.
+---The REPL buffer (`:Storm repl`), tied to the running Storm
 local M = {}
 
 local Lsp = require('storm-mode.lsp')
@@ -27,7 +25,7 @@ function M.visible() return M.exists() and #vim.fn.win_findbuf(state.buf) > 0 en
 ---@return integer?
 function M.buf() return M.exists() and state.buf or nil end
 
----The buffer :Storm repl was used from, whose package names are looked up in
+---The buffer :Storm repl was used from, whose package is the context
 ---@return integer?
 function M.source()
     if state.source and vim.api.nvim_buf_is_valid(state.source) then return state.source end
@@ -133,8 +131,7 @@ local function create()
     return buf
 end
 
----`:Storm repl`: open the REPL buffer in a split (or go to it), with the package
----of the current buffer as the context for names
+---`:Storm repl`: open the REPL buffer in a split, or go to it
 function M.open()
     local current = vim.api.nvim_get_current_buf()
     if current ~= state.buf then state.source = current end
@@ -151,8 +148,7 @@ function M.open()
     vim.cmd.startinsert({ bang = true })
 end
 
----`:Storm repl reset`: start over with a new REPL (Storm keeps running) and
----clear the buffer
+---`:Storm repl reset`: start a new REPL and clear the buffer
 function M.reset()
     if Lsp.is_running() then
         interactive().evaluate('exit', { on_output = function() end, on_done = function() end })

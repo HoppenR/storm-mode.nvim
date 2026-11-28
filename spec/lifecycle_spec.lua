@@ -156,8 +156,7 @@ describe('Storm lifecycle', function()
     it('shows Storm starting and opening files', function()
         local out = StormTest.record()
         vim.cmd.Storm('restart')
-        -- The new process starts, then re-opens the buffer (a notification about
-        -- the open in before_each may arrive first)
+        -- The new process re-opens the buffer
         local ok = wait(function()
             local text = out.text()
             local started = text:find('Storm: Language server started%.')

@@ -1,25 +1,23 @@
----Name completion with Storm's `complete-name` (no local variables): a source
----in 'complete', for i_CTRL-N, i_CTRL-P and 'autocomplete'
+---Name completion: a 'complete' source for <C-n>, <C-p> and 'autocomplete'
 local M = {}
 
 local Config = require('storm-mode.config')
 local Lsp = require('storm-mode.lsp')
 local sym = require('storm-mode.protocol').sym
 
----Milliseconds to wait for Storm; it may have to compile a package first
+---Milliseconds to wait for Storm
 local TIMEOUT_MS = 2000
 ---For the 'complete' source: don't hold up typing
 local SOURCE_TIMEOUT_MS = 200
 
----The 'complete' entry storm-mode adds to its buffers (see M.source)
+---The 'complete' entry storm-mode adds to its buffers
 M.SOURCE = "Fv:lua.require'storm-mode.complete'.source"
----Characters that can be part of a name: `core.Str`, and `core:Str` in Basic Storm
+---Characters of a name
 ---@param bufnr integer
 ---@return string
 local function name_char(bufnr) return require('storm-mode.names').basic_storm(bufnr) and '[%w_.:]' or '[%w_.]' end
 
----Context sent with name queries: the directory of the buffer's file, which
----lets Storm resolve names in that package
+---Context for name queries: the directory (package) of the buffer's file
 ---@param bufnr? integer
 ---@return string
 function M.context(bufnr)
@@ -32,7 +30,7 @@ function M.context(bufnr)
     return vim.fn.getcwd()
 end
 
----Names that Storm suggests for `query` (e.g. "core.St" → "core.Str", ...)
+---Names that Storm suggests for `query`
 ---@param query string
 ---@param context? string defaults to M.context()
 ---@param timeout_ms? integer
@@ -66,8 +64,7 @@ local function name_range(line, col, char)
     return s, e
 end
 
----The name under the cursor, including dots (`core.Str`), in Storm's notation
----(`core:Str` in Basic Storm gives `core.Str`)
+---The name under the cursor, including dots (`core.Str`)
 ---@return string?
 function M.name_at_cursor()
     local line = vim.api.nvim_get_current_line()
@@ -98,8 +95,7 @@ function M.items(base, bufnr, timeout_ms)
             table.insert(items, item)
         end
         table.insert(item.signatures, full)
-        -- Storm lists parameters only when there are some; <C-y> puts the cursor
-        -- inside the () only if every overload needs arguments
+        -- Storm lists parameters only if there are any
         local params = full:match('%((.*)%)$')
         if params then
             local storm = item.user_data.storm
@@ -130,8 +126,7 @@ local function name_start()
     return start, col
 end
 
----'complete' source (M.SOURCE) for CTRL-N/CTRL-P and 'autocomplete', which call it
----the same way: waits for `autocomplete_min_chars` typed characters
+---The 'complete' source (M.SOURCE)
 ---@param findstart integer
 ---@param base string
 ---@return integer|table[]
@@ -146,8 +141,7 @@ function M.source(findstart, base)
     return M.items(base, vim.api.nvim_get_current_buf(), SOURCE_TIMEOUT_MS)
 end
 
----CompleteDone in storm-mode buffers: accepting a function with <C-y> adds
----`()` after it, with the cursor inside if it takes parameters
+---CompleteDone: accepting a function with <C-y> adds `()`
 ---@param item? table the completed item (default |v:completed_item|)
 ---@param reason? string why completion ended (default `v:event.reason`)
 function M.on_complete_done(item, reason)
@@ -158,7 +152,7 @@ function M.on_complete_done(item, reason)
     local bufnr = vim.api.nvim_get_current_buf()
     local params = data.storm.params
     if not data.storm.fn then
-        -- Storm completes a function without parameters like any name: ask
+        -- A function without parameters completes like any name: ask
         local Names = require('storm-mode.names')
         local docs = Names.lookup(item.word, bufnr)
         if not vim.iter(docs):any(Names.is_function) then return end
@@ -170,9 +164,8 @@ function M.on_complete_done(item, reason)
     vim.api.nvim_win_set_cursor(0, { row, col + (params and 1 or 2) })
 end
 
----Completion for `:Storm doc {name}`. Names can contain spaces
----(`clamp(core.Byte, core.Byte)`) while the command line only replaces the last
----word, so only the part after `full_lead`'s last word is returned.
+---Completion for `:Storm doc {name}`: names can contain spaces, so only the
+---part after the last typed word is returned
 ---@param arg_lead string the word being completed
 ---@param full_lead string everything typed after `:Storm doc `
 ---@return string[]

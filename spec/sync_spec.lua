@@ -1,7 +1,6 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- The cached buffer content must track the real buffer through every kind of
--- edit, and every edit sent to Storm must have a unique, increasing id.
--- Storm is not started: Lsp.send is stubbed.
+-- The cached content tracks the buffer through every kind of edit, with unique,
+-- increasing edit ids. Lsp.send is stubbed.
 local Buffer = require('storm-mode.buffer')
 local Lsp = require('storm-mode.lsp')
 local sym = require('storm-mode.protocol').sym
@@ -19,15 +18,13 @@ describe('buffer sync', function()
         lsp_send_stub = stub.new(Lsp, 'send')
         -- set_mode and flush start Storm; these tests don't use a real one
         lsp_start_stub = stub.new(Lsp, 'start')
-        -- The out-of-sync fallback resends the whole buffer, which would hide
-        -- bugs in change tracking: treat its warning as an error.
+        -- The out-of-sync fallback would hide tracking bugs: its warning is an error
         orig_notify = vim.notify
         vim.notify = function(msg, ...)
             if tostring(msg):find('out of sync') then table.insert(errors, msg) end
             return orig_notify(msg, ...)
         end
-        -- Errors inside on_bytes are caught by Neovim and only printed;
-        -- record them so they fail the test.
+        -- Errors in on_bytes are only printed: record them
         orig_on_bytes = Buffer.on_bytes
         Buffer.on_bytes = function(...)
             local ok, res = pcall(orig_on_bytes, ...)
@@ -93,8 +90,7 @@ describe('buffer sync', function()
         assert_edit_ids_increasing()
     end)
 
-    -- Undo/redo that replays several changes at once fires on_bytes after the
-    -- buffer is already in its final state, so the text must be read on flush.
+    -- Undo fires on_bytes after the whole block is applied
     it('o on the last line, undo and redo', function()
         step('Goabc def ghi\\<Esc>')
         step('u')

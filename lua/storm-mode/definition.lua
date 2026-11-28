@@ -1,12 +1,11 @@
----Go to definition: 'tagfunc' (<C-]>, :tag, the tag stack) and `gd`, from the
----source positions in Storm's documentation
+---Go to definition: 'tagfunc' and `gd`
 local M = {}
 
 local Complete = require('storm-mode.complete')
 local Names = require('storm-mode.names')
 local Protocol = require('storm-mode.protocol')
 
----Positions in Storm's own (C++) code start with this, followed by the header
+---Positions in Storm's C++ code start with this
 local CPP_SOURCE = 'source for compiler:'
 
 ---@class storm-mode.definition.location
@@ -40,7 +39,7 @@ end
 ---@return table[]|vim.NIL
 function M.tagfunc(pattern, flags)
     if flags:find('i', 1, true) then
-        return vim.NIL -- completing tags in insert mode: not Storm names
+        return vim.NIL -- insert-mode tag completion
     end
     local bufnr = vim.api.nvim_get_current_buf()
     local name = pattern
@@ -58,8 +57,7 @@ function M.tagfunc(pattern, flags)
     return tags
 end
 
----`gd`: jump to the definition of the name under the cursor (choosing among
----overloads), or use Vim's `gd` (local declarations, which Storm can't find)
+---`gd`: go to the definition, or Vim's `gd` for names Storm doesn't know
 function M.goto_definition()
     local bufnr = vim.api.nvim_get_current_buf()
     local name = Complete.name_at_cursor()

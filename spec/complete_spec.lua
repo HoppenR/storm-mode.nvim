@@ -33,8 +33,7 @@ describe('name completion', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'x = core.St' })
         vim.api.nvim_win_set_cursor(0, { 1, #'x = core.S' }) -- on the t: "core.S" before it
         assert.are.equal(#'x = ', Complete.source(1, ''))
-        -- The source gives up after 200 ms (not to hold up typing): Storm's first
-        -- answer after starting can take longer
+        -- The source gives up after 200 ms: warm Storm up
         Complete.names('core.St')
         local words = vim.tbl_map(function(item) return item.word end, Complete.source(0, 'core.St'))
         assert.is_true(vim.tbl_contains(words, 'core.Str'))
@@ -59,8 +58,7 @@ describe('name completion', function()
     it('<C-n> completes Storm names in a storm-mode buffer', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { '' })
         vim.api.nvim_win_set_cursor(0, { 1, 0 })
-        Complete.names('core.StrB') -- Storm answers in time for the source's short timeout
-        -- The first match (from Storm's source, which comes first) is inserted
+        Complete.names('core.StrB') -- warm up for the source's timeout
         vim.api.nvim_feedkeys(vim.keycode('icore.StrB<C-n><Esc>'), 'tx', false)
         assert.are.equal('core.StrBuf', vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1])
         vim.cmd('silent! undo')
@@ -104,8 +102,7 @@ describe('accepting a completion with <C-y>', function()
         require('storm-mode').setup({ include = {} })
     end)
 
-    -- Without a visible popup menu (headless), a typed <C-y> also inserts the
-    -- character above the cursor: the CompleteDone handler is called directly
+    -- Headless, a typed <C-y> inserts the character above: call the handler directly
 
     ---Accept `item` with the cursor on column `col` of `line` (inserted after
     ---line 13); return the line and the cursor column after the handler

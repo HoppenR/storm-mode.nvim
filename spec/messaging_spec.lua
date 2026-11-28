@@ -68,8 +68,7 @@ local nil_serial = string.char(
     0x0,
     0x0
 )
--- Numbers > 255 are the common case for changedtick and character positions in
--- files longer than 255 bytes. Test encode→decode roundtrip for each boundary.
+-- Numbers at byte boundaries
 local largenum_cases = {
     { 256, { 0x0, 0x0, 0x1, 0x0 } },
     { 300, { 0x0, 0x0, 0x1, 0x2C } },

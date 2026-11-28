@@ -7,7 +7,7 @@ local sym = Protocol.sym
 
 M.process_buffer = ''
 
----fix vim.NIL not being correctly typed as userdata in neovim's metadata
+---vim.NIL is userdata
 ---@diagnostic disable-next-line: duplicate-doc-alias
 ---@alias vim.NIL userdata
 
@@ -15,11 +15,10 @@ M.process_buffer = ''
 
 M.lsp_handle = nil ---@type vim.SystemObj?
 
----Seconds to wait for Storm to quit before killing it
+---Milliseconds to wait for Storm to quit before killing it
 local QUIT_TIMEOUT_MS = 2000
 
----A Storm process. Exit and output callbacks refer to their own process, so a
----process that exits after a newer one was started cannot affect the new one.
+---A Storm process; its callbacks do nothing once a newer one has started
 ---@class storm-mode.lsp.proc
 ---@field obj vim.SystemObj
 ---@field stopping boolean asked to quit: don't warn when it exits
@@ -31,16 +30,15 @@ local current
 ---@type fun()[]
 local start_hooks = {}
 
----Returns whether the LSP appears to be running
+---Whether Storm is running
 ---@return boolean
 function M.is_running() return current ~= nil and not current.obj:is_closing() end
 
----Run `hook` every time a new Storm process has started, before any message is
----sent to it (used to re-open buffers after a restart)
+---Run `hook` whenever a new Storm process has started
 ---@param hook fun()
 function M.on_start(hook) table.insert(start_hooks, hook) end
 
----Start the LSP if it is not running
+---Start Storm if it is not running
 function M.start()
     if not M.is_running() then M.start_compiler() end
 end
@@ -102,9 +100,8 @@ end
 ------------------------------------------------------------------------------
 -- Output capture
 --
--- Storm writes plain text to stdout, untagged. It handles messages in order,
--- so everything a command prints arrives before the reply to a request sent
--- right after it: that reply marks the end of the command's output.
+-- Storm prints untagged text and handles messages in order: a command's output
+-- ends with the reply to a request sent after it.
 
 ---@class storm-mode.lsp.capture_opts
 ---@field on_text? fun(chunk: string) called with output as it arrives
@@ -119,13 +116,11 @@ end
 ---@type storm-mode.lsp.capture[]
 local captures = {}
 
----Where output goes that belongs to no capture: the output of code started by
----`(run file)`, which Storm runs asynchronously, without a reply at the end
+---Where output that belongs to no capture goes, e.g. from `(run file)`
 ---@type fun(chunk: string)?
 local stream
 
----Send output that belongs to no capture to `on_text` (until replaced, or
----Storm restarts); nil to show it as notifications again
+---Send output that belongs to no capture to `on_text`; nil to notify it
 ---@param on_text fun(chunk: string)?
 function M.set_output_stream(on_text) stream = on_text end
 
@@ -134,8 +129,7 @@ local UNATTRIBUTED_DELAY_MS = 50
 local unattributed = ''
 local unattributed_scheduled = false
 
----Show output that belongs to no command; pieces arriving close together are
----shown together
+---Notify output that belongs to no command, in batches
 ---@param text string
 local function on_unattributed(text)
     unattributed = unattributed .. text
@@ -178,8 +172,7 @@ local function finish(capture, reply, err)
     if capture.opts.on_done then capture.opts.on_done(table.concat(capture.chunks), reply, err) end
 end
 
----Send `message` and collect the text Storm prints while handling it. Without
----a message, collect what Storm prints before handling the next one.
+---Send `message` and collect what Storm prints while handling it
 ---@param message storm-mode.lsp.message?
 ---@param opts? storm-mode.lsp.capture_opts
 function M.capture(message, opts)
@@ -248,14 +241,14 @@ local function fire(pattern, data)
     end
 end
 
----Called (in a fast event context) when a Storm process exits
+---Called (in a fast event) when a Storm process has exited
 ---@param code integer
 ---@param signal integer
 ---@param proc storm-mode.lsp.proc
 function M._on_exit(code, signal, proc)
     vim.schedule(function()
         if current ~= proc then
-            return -- an older process; a newer one is already running
+            return -- an older process
         end
 
         current = nil
@@ -283,7 +276,7 @@ function M.compiler_args()
     return args
 end
 
----Start the LSP in the background and set up pipes for communication
+---Start Storm in the background
 function M.start_compiler()
     if vim.uv.fs_stat(Config.compiler) == nil then error('`storm` binary not found: ' .. Config.compiler) end
     -- The callbacks run from the event loop, once proc is set below
@@ -338,7 +331,7 @@ function M.restart()
     end
 end
 
----Send a message, starting the LSP if it is not running
+---Send a message, starting Storm if needed
 ---@param message storm-mode.lsp.message
 function M.send(message)
     if not M.is_running() then M.start() end
@@ -356,8 +349,7 @@ function M.request(message, callback)
     M.send(message)
 end
 
----Send a request and wait for the reply. A reply arriving after the timeout is
----consumed and dropped, so later requests still get their own replies.
+---Send a request and wait for the reply; a late reply is dropped
 ---@param message storm-mode.lsp.message
 ---@param timeout_ms integer
 ---@return storm-mode.sexp[]? reply

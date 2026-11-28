@@ -40,6 +40,14 @@ describe('name completion', function()
         assert.is_true(vim.tbl_contains(words, 'core.Str'))
     end)
 
+    it('shows the last part of each name in the menu, and inserts the whole name', function()
+        local function item(base, word)
+            return vim.iter(Complete.items(base, bufnr)):find(function(i) return i.word == word end)
+        end
+        assert.are.equal('Str', item('core.St', 'core.Str').abbr)
+        assert.are.equal('toS(…)', item('s.to', 's.toS').abbr, 'members every object have, with overloads')
+    end)
+
     it('groups overloads into one item', function()
         local items = Complete.items('', bufnr)
         local clamp = vim.tbl_filter(function(item) return item.word == 'clamp' end, items)

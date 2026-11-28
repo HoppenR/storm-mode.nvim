@@ -77,9 +77,12 @@ function M.name_at_cursor()
     return name ~= '' and require('storm-mode.names').to_storm(name) or nil
 end
 
----Completion items for `base`; overloads (`clamp(core.Int, ...)`) are grouped
----into one item per name, with the signatures in `info`. Unqualified names are
----also looked up in the packages the buffer `use`s.
+---The last part of a name, as shown in the menu: `toS` for `myVar.toS`
+---@param name string
+---@return string
+local function short(name) return (name:gsub('^[^(]*[.:]', '')) end
+
+---Completion items for `base`, one per name, with the overloads in `info`
 ---@param base string
 ---@param bufnr integer
 ---@param timeout_ms? integer
@@ -90,7 +93,7 @@ function M.items(base, bufnr, timeout_ms)
         local word = full:match('^[^(]*')
         local item = by_word[word]
         if item == nil then
-            item = { word = word, abbr = full, menu = '[Storm]', signatures = {}, user_data = { storm = {} } }
+            item = { word = word, abbr = short(full), menu = '[Storm]', signatures = {}, user_data = { storm = {} } }
             by_word[word] = item
             table.insert(items, item)
         end
@@ -106,7 +109,7 @@ function M.items(base, bufnr, timeout_ms)
         end
     end
     for _, item in ipairs(items) do
-        if #item.signatures > 1 then item.abbr = item.word .. '(…)' end
+        if #item.signatures > 1 then item.abbr = short(item.word) .. '(…)' end
         item.info = table.concat(item.signatures, '\n')
         item.signatures = nil
     end

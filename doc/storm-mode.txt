@@ -86,7 +86,7 @@ echoed (see |:messages|); status is shown with |vim.notify()|.
                extension Storm supports (`enable`, the default). `disable`
                stops it for new buffers. To always use it, like the Emacs
                plugin's global mode, add to your init.lua: >lua
-               require('storm-mode').setup({ ... }) -- defines :Storm
+               require('storm-mode.commands')
                vim.cmd.Storm('global')
 <
  doc {name?}   Documentation for {name}, or the name under the cursor, in a

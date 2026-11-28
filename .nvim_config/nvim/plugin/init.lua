@@ -4,16 +4,18 @@ StormMode = require('storm-mode')
 StormMode.setup({
     compiler = vim.env.STORM_COMPILER,
     root = vim.env.STORM_ROOT,
-    -- The demo package used by the tests, so :Storm run works in
-    -- spec/test_data/demo/main.bs
     include = {
         { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/demo', package = 'demo' },
+        -- { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/names', package = 'names' },
     },
 })
 
--- Keymaps for storm-mode buffers, modelled on the Emacs plugin's C-c bindings
--- (C-c h → <localleader>h, C-c d c → <localleader>dc, ...). storm-mode sets
--- 'filetype' to storm, and maps K to the documentation float by itself.
+vim.lsp.enable('lua_ls')
+
+vim.g.maplocalleader = [[\]]
+vim.keymap.set('n', '<localleader>S', '<cmd>Storm global<CR>', { desc = 'Start storm global mode' })
+vim.keymap.set('n', '<localleader>s', '<cmd>Storm start<CR>', { desc = 'Start storm mode' })
+
 vim.api.nvim_create_autocmd('FileType', {
     pattern = 'storm',
     group = vim.api.nvim_create_augroup('StormModeDevKeymaps', { clear = true }),
@@ -21,9 +23,9 @@ vim.api.nvim_create_autocmd('FileType', {
         local function map(modes, lhs, plug, desc)
             vim.keymap.set(modes, lhs, '<Plug>(' .. plug .. ')', { buffer = args.buf, desc = desc })
         end
-        vim.g.maplocalleader = [[\]]
         map('n', '<localleader>h', 'storm-doc', 'Storm: documentation (split)')
         map({ 'n', 'x' }, '<localleader>e', 'storm-eval', 'Storm: evaluate')
+        map('n', '<localleader>i', 'storm-repl', 'Storm: REPL buffer')
         map('n', '<localleader>r', 'storm-run-cursor', 'Storm: run function at cursor')
         map('n', '<localleader>R', 'storm-run-all', 'Storm: run all functions')
         map('n', '<localleader>u', 'storm-reload', 'Storm: reload buffer')

@@ -43,6 +43,33 @@ function M._check_include()
     return ok
 end
 
+---Whether 'autocomplete' is on, globally or in storm-mode buffers
+function M._check_autocomplete()
+    local where
+    if vim.go.autocomplete then
+        where = ''
+    else
+        for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+            if vim.bo[bufnr].filetype == 'storm' and vim.fn.getbufvar(bufnr, '&autocomplete') == 1 then
+                where = ' in storm-mode buffers'
+            end
+        end
+    end
+    if where then
+        vim.health.ok(
+            string.format(
+                "'autocomplete' is on%s: Storm names complete as you type, after %d character(s) (autocomplete_min_chars)",
+                where,
+                Config.autocomplete_min_chars
+            )
+        )
+    else
+        vim.health.info(
+            "'autocomplete' is off: Storm names complete with <C-n>. Set it to complete them as you type, see :help storm-mode.completion"
+        )
+    end
+end
+
 function M.check()
     vim.health.start('Checking the Neovim version')
     if vim.fn.has('nvim-0.12') == 1 then
@@ -52,10 +79,10 @@ function M.check()
     end
 
     vim.health.start('Checking if the plugin has been loaded')
-    if package.loaded['storm-mode'] == nil then
-        vim.health.error('The plugin has not been loaded')
-    else
+    if vim.fn.exists(':Storm') == 2 then
         vim.health.ok('The plugin has been loaded')
+    else
+        vim.health.error('The plugin has not been loaded (no :Storm command)')
     end
 
     vim.health.start('Checking for setup configuration errors')
@@ -78,6 +105,9 @@ function M.check()
     elseif M._check_include() then
         vim.health.ok('All include paths exist')
     end
+
+    vim.health.start('Completion')
+    M._check_autocomplete()
 
     vim.health.start('Storm process')
     if require('storm-mode.lsp').is_running() then

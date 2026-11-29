@@ -14,6 +14,15 @@ local sym = require('storm-mode.protocol').sym
 --- @field file string
 --- @field data any
 
+---@class storm-mode.buffer.saved
+---@field indentexpr string
+---@field tagfunc string
+---@field commentstring string
+---@field comments string
+---@field mapped string[][] {mode, lhs} of the default maps set
+---@field tabstop? integer only with the indent_width option
+---@field shiftwidth? integer
+
 local augroup = vim.api.nvim_create_augroup('StormMode', { clear = true })
 local ns_id = vim.api.nvim_create_namespace('storm-mode')
 ---@type table<integer, integer[]>  -- bufnr → autocmd ids
@@ -41,7 +50,7 @@ local pending_hunks = {}
 ---@type table<integer, table>
 local attach_token = {}
 ---Buffer options and mappings replaced by set_mode, restored by unset_mode
----@type table<integer, {indentexpr: string, tagfunc: string, mapped: string[][], tabstop?: integer, shiftwidth?: integer}>
+---@type table<integer, storm-mode.buffer.saved>
 local saved_settings = {}
 ---Last cursor position sent with `open` or `point`
 ---@type table<integer, integer>
@@ -299,6 +308,10 @@ function M.set_mode(bufnr)
         bo.tabstop = Config.indent_width
         bo.shiftwidth = Config.indent_width
     end
+    -- All of Storm's languages have // comments; Basic Storm also /* */
+    local comment = { commentstring = bo.commentstring, comments = bo.comments }
+    bo.commentstring = '// %s'
+    bo.comments = 's1:/*,mb:*,ex:*/,://'
 
     vim.api.nvim_set_option_value('filetype', 'storm', { buf = bufnr })
 
@@ -325,6 +338,8 @@ function M.set_mode(bufnr)
     local saved = {
         indentexpr = bo.indentexpr,
         tagfunc = bo.tagfunc,
+        commentstring = comment.commentstring,
+        comments = comment.comments,
         mapped = {},
     }
     if Config.indent_width then
@@ -397,6 +412,7 @@ function M.unset_mode(bufnr)
         local bo = vim.bo[bufnr]
         bo.indentexpr = saved.indentexpr
         bo.tagfunc = saved.tagfunc
+        bo.commentstring, bo.comments = saved.commentstring, saved.comments
         if saved.tabstop then
             bo.tabstop, bo.shiftwidth = saved.tabstop, saved.shiftwidth
         end

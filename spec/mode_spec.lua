@@ -28,6 +28,17 @@ describe('storm-mode', function()
 
     after_each(function() vim.api.nvim_buf_delete(bufnr, { force = true }) end)
 
+    it("comments with // ('commentstring', 'comments'), restored when unset", function()
+        vim.bo[bufnr].commentstring = '# %s'
+        vim.bo[bufnr].comments = ':#'
+        Buffer.set_mode(bufnr)
+        assert.are.equal('// %s', vim.bo[bufnr].commentstring)
+        assert.are.equal('s1:/*,mb:*,ex:*/,://', vim.bo[bufnr].comments)
+        Buffer.unset_mode(bufnr)
+        assert.are.equal('# %s', vim.bo[bufnr].commentstring)
+        assert.are.equal(':#', vim.bo[bufnr].comments)
+    end)
+
     it('set_mode twice does not attach twice', function()
         Buffer.set_mode(bufnr)
         Buffer.set_mode(bufnr)

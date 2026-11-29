@@ -18,8 +18,6 @@ local augroup = vim.api.nvim_create_augroup('StormMode', { clear = true })
 local ns_id = vim.api.nvim_create_namespace('storm-mode')
 ---@type table<integer, integer[]>  -- bufnr → autocmd ids
 M.buf_autocmd_handlers = {}
----@type table<string, boolean>
-M.supported_ft = {}
 ---@type table<integer, integer>
 local sbuf_to_buf = {}
 ---@type table<integer, integer>
@@ -214,23 +212,10 @@ end
 ---Set storm-mode for a buffer if Storm supports its extension (without starting Storm)
 ---@param bufnr integer
 function M.set_mode_if_supported(bufnr)
-    if buf_to_sbuf[bufnr] ~= nil then return end
-
-    local bufft = vim.fn.expand('#' .. bufnr .. ':e')
-    if bufft == '' then return end
-
-    local supported = M.supported_ft[bufft]
-    if supported ~= nil then
-        if supported then M.set_mode(bufnr) end
-        return
-    end
-
-    if not Lsp.is_running() then return end
-
-    Lsp.request({ sym 'supported', bufft }, function(reply)
-        if reply == nil then return end -- Storm exited
-        M.supported_ft[bufft] = reply[2] == sym 't'
-        if vim.api.nvim_buf_is_loaded(bufnr) then M.set_mode_if_supported(bufnr) end
+    local ext = vim.fn.expand('#' .. bufnr .. ':e')
+    if buf_to_sbuf[bufnr] ~= nil or ext == '' or not Lsp.is_running() then return end
+    Lsp.request({ sym 'supported', ext }, function(reply)
+        if reply and reply[2] == sym 't' and vim.api.nvim_buf_is_loaded(bufnr) then M.set_mode(bufnr) end
     end)
 end
 
@@ -378,6 +363,12 @@ function M.set_mode(bufnr)
         on_bytes = function(...)
             if attach_token[bufnr] ~= token then return true end
             return M.on_bytes(...)
+        end,
+        -- :checktime reloads the text (without on_reload, Neovim would detach)
+        on_reload = function(_, b)
+            vim.schedule(function()
+                if attach_token[b] == token and vim.api.nvim_buf_is_loaded(b) then send_open(b) end
+            end)
         end,
         on_detach = function(_, b)
             if attach_token[b] == token then M.unset_mode(b) end

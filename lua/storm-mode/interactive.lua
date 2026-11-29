@@ -29,10 +29,6 @@ end
 
 ---`:Storm repl list`
 function M.list_repls()
-    if not Lsp.is_running() then
-        Output.notify('not running, see :Storm start', vim.log.levels.WARN)
-        return
-    end
     local names = vim.tbl_map(function(name) return ("'%s'"):format(name) end, M.repls())
     Output.notify('REPLs: ' .. (#names > 0 and table.concat(names, ', ') or 'none'))
 end

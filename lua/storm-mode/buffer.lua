@@ -285,7 +285,8 @@ function M.debug_uncolor() vim.api.nvim_buf_clear_namespace(vim.api.nvim_get_cur
 ---@param bufnr integer
 function M.set_mode(bufnr)
     if buf_to_sbuf[bufnr] ~= nil then
-        return -- already in storm-mode
+        Lsp.start() -- in storm-mode already: Storm may have exited
+        return
     end
 
     -- Start first: starting re-opens the other storm-mode buffers

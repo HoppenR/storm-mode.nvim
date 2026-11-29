@@ -18,6 +18,7 @@ local M = {}
 ---subcommand, `bang` whether it ended in ! (`:Storm restart!`)
 ---@field complete? fun(subcmd_arg_lead: string, arg_lead: string): string[]
 ---@field buffer? boolean acts on the current buffer, which must be in storm-mode
+---@field running? boolean needs a running Storm
 
 ---@param words string[]
 ---@return fun(lead: string): string[]
@@ -29,6 +30,14 @@ end
 
 local function buffer() return require('storm-mode.buffer') end
 local function interactive() return require('storm-mode.interactive') end
+
+---Whether Storm is running; if not, say how to start it
+---@return boolean
+local function require_running()
+    if require('storm-mode.lsp').is_running() then return true end
+    vim.notify('Storm: not running, see :Storm start', vim.log.levels.WARN)
+    return false
+end
 
 ---@type table<string, storm-mode.commands.item>
 local debug_subcommands = {
@@ -54,15 +63,15 @@ local subcommand_tbl = {
         end,
         complete = complete_words({ 'enable', 'disable', 'toggle' }),
     },
-    quit = { impl = function() buffer().quit() end },
+    quit = { running = true, impl = function() buffer().quit() end },
     repl = {
         impl = function(args)
             if args[1] == nil then
                 require('storm-mode.repl').open()
             elseif args[1] == 'reset' and #args == 1 then
-                require('storm-mode.repl').reset()
+                if require_running() then require('storm-mode.repl').reset() end
             elseif args[1] == 'list' and #args == 1 then
-                interactive().list_repls()
+                if require_running() then interactive().list_repls() end
             else
                 vim.notify('Storm: usage: :Storm repl [reset|list]', vim.log.levels.ERROR)
             end
@@ -70,6 +79,7 @@ local subcommand_tbl = {
         complete = complete_words({ 'list', 'reset' }),
     },
     restart = {
+        running = true,
         impl = function(_, _, bang)
             -- Storm loads code from disk when it starts: save it first
             if bang then interactive().write_buffers(function() return true end) end
@@ -126,6 +136,7 @@ local subcommand_tbl = {
     errors = { buffer = true, impl = function() require('storm-mode.errors').show() end },
     debug = {
         buffer = true,
+        running = true,
         impl = function(args)
             if args == nil or args[1] == nil then return end
             local subcommand_key = args[1]
@@ -156,7 +167,21 @@ function M._handle_command(opts)
         return
     end
     if subcommand.buffer and not buffer().require_mode() then return end
+    if subcommand.running and not require_running() then return end
     subcommand.impl(args, rest, bang == '!')
+end
+
+---The text after `:Storm`, or an abbreviation such as `:Sto`, on the command line
+---@param cmdline string
+---@return string?
+local function command_args(cmdline)
+    local pos = 1
+    while true do
+        local s, e, word = cmdline:find('(%a+)', pos)
+        if s == nil then return nil end
+        if vim.startswith('Storm', word) and word:sub(1, 1) == 'S' then return cmdline:sub(e + 1):match('^%s+(.*)$') end
+        pos = e + 1
+    end
 end
 
 ---@param arg_lead string
@@ -164,12 +189,14 @@ end
 ---@param _ integer
 ---@return string[]
 function M._complete_command(arg_lead, cmdline, _)
-    local subcmd_key, subcmd_arg_lead = cmdline:match('^%S*Storm%s+(%S+)%s+(.*)$')
+    local args = command_args(cmdline)
+    if args == nil then return {} end
+    local subcmd_key, subcmd_arg_lead = args:match('^(%S+)%s+(.*)$')
     if subcmd_key and subcmd_arg_lead and subcommand_tbl[subcmd_key] and subcommand_tbl[subcmd_key].complete then
         return subcommand_tbl[subcmd_key].complete(subcmd_arg_lead, arg_lead)
     end
 
-    if cmdline:match('^%S*Storm%s+%w*$') then
+    if args:match('^%w*$') then
         local keys = vim.tbl_filter(
             function(key) return key:find(arg_lead, 1, true) ~= nil end,
             vim.tbl_keys(subcommand_tbl)

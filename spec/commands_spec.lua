@@ -49,6 +49,34 @@ describe(':Storm', function()
         )
     end)
 
+    it('commands that manage Storm need it running', function()
+        Buffer.set_mode(bufnr) -- for :Storm debug; Storm itself is stubbed out
+        lsp_start_stub:clear()
+        lsp_send_stub:clear()
+        local out = StormTest.record()
+        local commands =
+            { { 'quit' }, { 'restart' }, { 'restart!' }, { 'repl', 'reset' }, { 'repl', 'list' }, { 'debug', 'tree' } }
+        for _, command in ipairs(commands) do
+            vim.cmd.Storm(command)
+        end
+        out.restore()
+        assert.stub(lsp_start_stub).was_not_called()
+        assert.stub(lsp_send_stub).was_not_called()
+        local warnings = vim.tbl_filter(
+            function(n) return n.msg == 'Storm: not running, see :Storm start' end,
+            out.notifications
+        )
+        assert.are.equal(#commands, #warnings)
+        assert.is_not_nil(Buffer.storm_id(bufnr), ':Storm quit did nothing')
+    end)
+
+    it('completes after an abbreviation of :Storm', function()
+        local Commands = require('storm-mode.commands')
+        assert.is_true(vim.tbl_contains(Commands._complete_command('', 'Sto ', 4), 'start'))
+        assert.are.same({ 'list', 'reset' }, Commands._complete_command('', 'Stor repl ', 10))
+        assert.are.same({}, Commands._complete_command('', 'Set ', 4))
+    end)
+
     it('commands that act on a buffer require storm-mode and do not start Storm', function()
         local out = StormTest.record()
         local commands = {

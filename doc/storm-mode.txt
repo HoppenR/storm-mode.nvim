@@ -72,7 +72,8 @@ Commands that act on the current buffer (`doc`, `eval`, `run`, `reload`,
 `errors`, `close`, `debug`) need it to be in storm-mode. Output from Storm is
 echoed (see |:messages|); status is shown with |vim.notify()|.
 
- start         Start storm-mode for the current buffer.
+ start         Start storm-mode for the current buffer, and Storm if it isn't
+               running.
  close         Stop storm-mode for the current buffer.
  quit          Stop Storm, and storm-mode in all buffers.
 

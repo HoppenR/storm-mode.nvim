@@ -1,6 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Dotted pairs decode to arrays with a `tail` field, e.g. { "a", tail = "b" }
---# selene: allow(mixed_table)
 local Doc = require('storm-mode.doc')
 local Lsp = require('storm-mode.lsp')
 local Names = require('storm-mode.names')

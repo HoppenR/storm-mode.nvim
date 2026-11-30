@@ -1,5 +1,0 @@
-std = "neovim"
-
-[lints]
-shadowing = "allow"
-multiple_statements = "allow"

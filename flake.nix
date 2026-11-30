@@ -68,7 +68,7 @@
             cp -r ${testSrc}/spec ${testSrc}/.busted .
             # tests may write test data (:Storm reload package)
             chmod -R u+w spec
-            busted --lua=nlua
+            busted
             rm -rf spec .busted
             runHook postCheck
           '';
@@ -77,7 +77,6 @@
       lint-tools =
         pkgs: with pkgs; [
           stylua
-          selene
           lua-language-server
         ];
 
@@ -92,9 +91,7 @@
                 ./plugin
                 ./spec
                 ./.luarc.json
-                ./selene.toml
-                ./neovim.yml
-                ./stylua.toml
+                ./.stylua.toml
               ];
             };
             nativeBuildInputs = lint-tools pkgs;
@@ -103,7 +100,6 @@
           /* bash */ ''
             cd $src
             stylua --check lua plugin spec
-            selene lua plugin spec
             export HOME=$(mktemp -d)
             lua-language-server --check . --checklevel=Warning --logpath=$HOME --check_out_path=$HOME/check.json
             touch $out

@@ -1,6 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Dotted pairs decode to arrays with a `tail` field, e.g. { "a", tail = "b" }
---# selene: allow(mixed_table)
 local Protocol = require('storm-mode.protocol')
 local sym = require('storm-mode.protocol').sym
 local simple_deserial = { sym 'a', 10, sym 'a', 'b' } ---@type storm-mode.lsp.message

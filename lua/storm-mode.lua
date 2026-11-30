@@ -1,3 +1,4 @@
+-- The module users require: setup() and status()
 local M = {}
 
 ---@class storm-mode.setupOpts

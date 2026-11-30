@@ -1,4 +1,4 @@
----Go to definition: 'tagfunc' and `gd`
+-- Go to definition: 'tagfunc' and `gd`
 local M = {}
 
 local Complete = require('storm-mode.complete')

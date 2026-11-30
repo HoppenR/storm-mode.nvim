@@ -1,5 +1,5 @@
----Looking up names as a file sees them: Storm doesn't know a file's `use`
----statements, so unqualified names are also tried in each used package
+-- Looking up names as a file sees them: Storm doesn't know a file's `use`
+-- statements, so unqualified names are also tried in each used package
 local M = {}
 
 local Lsp = require('storm-mode.lsp')

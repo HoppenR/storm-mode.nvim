@@ -1,4 +1,4 @@
----Documentation from Storm, in a split (`:Storm doc`) or a floating window (K)
+-- Documentation from Storm, in a split (`:Storm doc`) or a floating window (K)
 local M = {}
 
 local Complete = require('storm-mode.complete')

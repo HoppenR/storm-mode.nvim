@@ -1,4 +1,4 @@
----Name completion: a 'complete' source for <C-n>, <C-p> and 'autocomplete'
+-- Name completion: a 'complete' source for <C-n>, <C-p> and 'autocomplete'
 local M = {}
 
 local Config = require('storm-mode.config')

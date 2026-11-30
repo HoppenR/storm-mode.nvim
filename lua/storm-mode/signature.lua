@@ -1,4 +1,4 @@
----Signature help (i_CTRL-S), with the current parameter highlighted
+-- Signature help (i_CTRL-S), with the current parameter highlighted
 local M = {}
 
 local Names = require('storm-mode.names')

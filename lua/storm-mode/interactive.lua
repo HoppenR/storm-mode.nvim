@@ -1,4 +1,5 @@
----Evaluating, running and reloading code in the running Storm process
+-- :Storm eval, run and reload: evaluating, running and reloading code in the
+-- running Storm
 local M = {}
 
 local Errors = require('storm-mode.errors')

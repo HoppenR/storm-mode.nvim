@@ -1,3 +1,4 @@
+-- Options and their defaults; setup() changes them
 ---@class storm-mode.config.mod: storm-mode.config
 local M = {}
 

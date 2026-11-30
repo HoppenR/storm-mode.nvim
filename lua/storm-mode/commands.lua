@@ -1,3 +1,4 @@
+-- :Storm, its subcommands and their completion, and the <Plug> mappings
 local M = {}
 
 ---@class vim.UsercmdOpts

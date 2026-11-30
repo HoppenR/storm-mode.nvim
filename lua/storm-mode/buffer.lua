@@ -1,3 +1,5 @@
+-- storm-mode in a buffer: turning it on and off, sending edits to Storm,
+-- colors and indentation
 local M = {}
 
 local Config = require('storm-mode.config')

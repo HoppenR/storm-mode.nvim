@@ -1,3 +1,4 @@
+-- :checkhealth storm-mode
 local M = {}
 
 local Config = require('storm-mode.config')

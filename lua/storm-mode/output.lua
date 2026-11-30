@@ -1,4 +1,4 @@
----Showing Storm's output with `nvim_echo` and `vim.notify`
+-- Showing Storm's output with `nvim_echo` and `vim.notify`
 local M = {}
 
 ---Milliseconds between attempts to run something blocked by textlock

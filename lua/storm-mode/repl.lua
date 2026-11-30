@@ -1,4 +1,4 @@
----The REPL buffer (`:Storm repl`), tied to the running Storm
+-- The REPL buffer (`:Storm repl`), tied to the running Storm
 local M = {}
 
 local Lsp = require('storm-mode.lsp')

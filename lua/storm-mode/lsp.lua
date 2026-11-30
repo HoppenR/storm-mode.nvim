@@ -1,3 +1,5 @@
+-- The Storm process: starting and stopping it, sending messages, matching
+-- replies to requests, and collecting the text it prints
 local M = {}
 
 local Config = require('storm-mode.config')

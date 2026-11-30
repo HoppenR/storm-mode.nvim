@@ -86,11 +86,7 @@ describe('documentation from Storm', function()
 
     setup(function()
         -- The demo package, for documentation with a source position
-        require('storm-mode').setup({
-            compiler = os.getenv('STORM_COMPILER'),
-            root = os.getenv('STORM_ROOT'),
-            include = { { path = 'spec/test_data/demo', package = 'demo' } },
-        })
+        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit('spec/test_data/small_source.bs')
         bufnr = vim.api.nvim_get_current_buf()
         vim.cmd.Storm('start')

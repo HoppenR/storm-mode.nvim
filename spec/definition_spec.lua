@@ -18,11 +18,7 @@ describe('go to definition', function()
     local function file() return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t') end
 
     setup(function()
-        require('storm-mode').setup({
-            compiler = os.getenv('STORM_COMPILER'),
-            root = os.getenv('STORM_ROOT'),
-            include = { { path = 'spec/test_data/names', package = 'names' } },
-        })
+        require('storm-mode').setup({ include = { { path = 'spec/test_data/names', package = 'names' } } })
         vim.cmd.edit('spec/test_data/names/main.bs')
         main = vim.api.nvim_get_current_buf()
         vim.cmd.Storm('start')

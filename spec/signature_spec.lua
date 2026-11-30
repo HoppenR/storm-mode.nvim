@@ -47,11 +47,7 @@ describe('signature help', function()
         local main
 
         setup(function()
-            require('storm-mode').setup({
-                compiler = os.getenv('STORM_COMPILER'),
-                root = os.getenv('STORM_ROOT'),
-                include = { { path = 'spec/test_data/names', package = 'names' } },
-            })
+            require('storm-mode').setup({ include = { { path = 'spec/test_data/names', package = 'names' } } })
             vim.cmd.edit('spec/test_data/names/main.bs')
             main = vim.api.nvim_get_current_buf()
             vim.cmd.Storm('start')

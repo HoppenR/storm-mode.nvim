@@ -20,11 +20,7 @@ describe('REPL buffer', function()
     end
 
     setup(function()
-        require('storm-mode').setup({
-            compiler = os.getenv('STORM_COMPILER'),
-            root = os.getenv('STORM_ROOT'),
-            include = { { path = 'spec/test_data/demo', package = 'demo' } },
-        })
+        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit('spec/test_data/demo/main.bs')
         src = vim.api.nvim_get_current_buf()
         vim.cmd.Storm('start')

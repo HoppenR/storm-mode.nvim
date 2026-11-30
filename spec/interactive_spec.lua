@@ -34,11 +34,7 @@ describe('interactive compilation', function()
     local function set_answer(text) vim.api.nvim_buf_set_lines(bufnr, ANSWER_LINE - 1, ANSWER_LINE, false, { text }) end
 
     setup(function()
-        require('storm-mode').setup({
-            compiler = os.getenv('STORM_COMPILER'),
-            root = os.getenv('STORM_ROOT'),
-            include = { { path = 'spec/test_data/demo', package = 'demo' } },
-        })
+        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit(MAIN)
         bufnr = vim.api.nvim_get_current_buf()
         vim.cmd.Storm('start')

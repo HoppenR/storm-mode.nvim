@@ -51,6 +51,10 @@ Run `:Rocks install storm-mode.nvim`.
 lx --preset nvim install storm-mode.nvim
 ```
 
+```lua
+vim.opt.packpath:prepend(vim.fn.expand('~/.local/share/lux/tree/jit/site'))
+```
+
 </details>
 
 <details>
@@ -60,7 +64,7 @@ lx --preset nvim install storm-mode.nvim
 return {
     'HoppenR/storm-mode.nvim',
     -- opts = { ... }, -- options, see :help storm-mode.setup()
-},
+}
 ```
 
 </details>
@@ -99,7 +103,7 @@ plugin. Either copy the folder to `~/.local/share/nvim/site/pack/storm/start/`,
 or keep it anywhere and add to `~/.config/nvim/init.lua`:
 
 ```lua
-vim.opt.runtimepath:append('~/storm/storm-mode.nvim')
+vim.opt.runtimepath:prepend(vim.fn.expand('~/storm/storm-mode.nvim'))
 ```
 
 </details>

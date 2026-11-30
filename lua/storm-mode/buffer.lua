@@ -647,7 +647,7 @@ function M.auto_update_cursor(opts)
     if sbufnr == nil then return end
     M.flush(bufnr)
     local pos = M.cursor_char(bufnr)
-    -- Storm only needs a rough position, like in the Emacs plugin
+    -- Storm only needs a rough position
     if last_point[bufnr] and math.abs(pos - last_point[bufnr]) <= POINT_DISTANCE then return end
     last_point[bufnr] = pos
     Lsp.send({ sym 'point', sbufnr, pos })

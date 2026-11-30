@@ -28,9 +28,9 @@ Setup configuration                                          *storm-mode.config*
     return { 'HoppenR/storm-mode.nvim', opts = { compiler = '...' } }
 <
 storm-mode.setup({opts})                                    *storm-mode.setup()*
-    Optional: without it, `:Storm` and the mappings work with the defaults.
-    Options take effect the next time Storm starts (`:Storm restart`).
-    Calling it again changes only the options given.
+    `compiler`, `root` and `include` take effect the next time Storm starts
+    (`:Storm restart`), `indent_width` when storm-mode starts in a buffer,
+    the others right away. Calling it again changes only the options given.
 
     Options: ~
       • {compiler?} (string)  The Storm binary. Defaults to `/usr/bin/storm`
@@ -85,8 +85,8 @@ echoed (see |:messages|); status is shown with |vim.notify()|.
  global [enable|disable|toggle]
                Use storm-mode for every buffer, now and later, whose file
                extension Storm supports (`enable`, the default). `disable`
-               stops it for new buffers. To always use it, like the Emacs
-               plugin's global mode, add to your init.lua: >lua
+               stops it for new buffers. To always use it, add to your
+               init.lua: >lua
                require('storm-mode.commands')
                vim.cmd.Storm('global')
 <
@@ -148,8 +148,7 @@ Errors                                                       *storm-mode.errors*
 Indentation                                             *storm-mode.indentation*
     'indentexpr' asks Storm, so |=|, |o|, |O| and the keys in 'indentkeys'
     (e.g. `}` at the start of a line) indent as Storm says. Storm answers in
-    levels of 'shiftwidth'. If Storm doesn't answer in half a second, the
-    line keeps its indentation.
+    levels of 'shiftwidth', or with a column to align to.
 
 Completion                                               *storm-mode.completion*
     |i_CTRL-N| and |i_CTRL-P| complete Storm names in storm-mode buffers, and
@@ -245,6 +244,16 @@ Events                                                       *storm-mode.events*
         command = 'redrawstatus',
     })
 <
+
+Limitations                                             *storm-mode.limitations*
+    Storm doesn't say which command the text it prints belongs to. storm-mode
+    gives a command what Storm prints until its reply, which is exact because
+    Storm handles one message at a time. Code that runs (`:Storm run`,
+    `:Storm eval`, the REPL) runs in the background in Storm, though: when
+    another command is used while it still runs, its output can be shown
+    with the other command, and errors it reports can be missing from the
+    diagnostics until it runs again. The Emacs plugin doesn't tie output to
+    commands: it shows all of it in one buffer.
 
 ==============================================================================
 Mappings                                                   *storm-mode.mappings*

@@ -41,7 +41,7 @@ local function link_for(b, text)
 end
 
 describe('documentation rendering', function()
-    it('renders signature, notes, position and body like the Emacs plugin', function()
+    it('renders signature, notes, position and body', function()
         local b = Doc.render({ print_doc })
         assert.are.same({
             'public print(core.Str s) -> void, on core.Compiler:',

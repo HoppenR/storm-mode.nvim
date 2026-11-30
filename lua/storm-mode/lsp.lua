@@ -100,8 +100,14 @@ end
 ------------------------------------------------------------------------------
 -- Output capture
 --
--- Storm prints untagged text and handles messages in order: a command's output
--- ends with the reply to a request sent after it.
+-- The text Storm prints isn't tagged with the command it belongs to. Storm
+-- handles one message at a time, so a command's text arrives before the reply
+-- to the next message: it ends with the reply to a request sent right after it.
+--
+-- Code that Storm runs is the exception: for `run` and `repl-eval`, Storm
+-- starts the code in a thread of its own and goes on with the next message, so
+-- the code's text can arrive while later commands collect theirs (see :help
+-- storm-mode.limitations).
 
 ---@class storm-mode.lsp.capture_opts
 ---@field on_text? fun(chunk: string) called with output as it arrives

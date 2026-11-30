@@ -1,5 +1,5 @@
 name: Storm source hash
-# Renovate updates Storm's version and rev in nix/storm.nix (renovate.json) but
+# Renovate updates Storm's version and rev in nix/storm.nix (.github/renovate.json) but
 # can't compute the source hash; this commits it to Renovate's branch
 on:
   push:

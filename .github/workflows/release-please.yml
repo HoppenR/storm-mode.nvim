@@ -12,7 +12,8 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
-      # Configured by release-please-config.json and .release-please-manifest.json
       - uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.BOT_PAT }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json

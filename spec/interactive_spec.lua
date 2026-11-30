@@ -120,9 +120,11 @@ describe('interactive compilation', function()
 
     it(':Storm run shows the results and output of all functions as they arrive', function()
         vim.cmd.Storm({ 'run' })
-        assert.is_true(out.wait_for('demo%.greet: <void>'))
+        -- On failure, show what did arrive
+        assert.is_true(out.wait_for('demo%.greet: <void>'), out.text())
+        assert.is_true(out.wait_for('demo%.answer: 42'), out.text())
         local lines = echoed_lines(out)
-        assert.is_true(vim.tbl_contains(lines, 'demo.answer: 42'))
+        assert.is_true(vim.tbl_contains(lines, 'demo.answer: 42'), out.text())
         assert.is_true(vim.tbl_contains(lines, 'Hello from Storm'))
         assert.is_true(#out.echoes < #lines, 'lines arriving together are echoed together')
     end)

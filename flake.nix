@@ -46,7 +46,7 @@
         in
         vimUtils.buildVimPlugin {
           pname = "storm-mode.nvim";
-          version = "3.0.0"; # x-release-please-version
+          version = "3.1.0"; # x-release-please-version
           src = pluginSrc;
 
           postPatch = /* bash */ ''

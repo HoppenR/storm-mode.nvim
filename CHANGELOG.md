@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.1.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.0.0...v3.1.0) (2026-12-01)
+
+
+### Features
+
+* 'commentstring' and 'comments' in storm-mode buffers ([8d184d9](https://github.com/HoppenR/storm-mode.nvim/commit/8d184d98e634cc97f7bbf08a466ad012b973ea90))
+
+
+### Bug Fixes
+
+* ask Storm which extensions it supports every time, keep storm-mode on :checktime ([dcb1557](https://github.com/HoppenR/storm-mode.nvim/commit/dcb1557ed983bc4f04e72b4fe7fa2aa5e930f537))
+* **commands:** quit, restart, repl and debug need a running Storm ([25cfd0c](https://github.com/HoppenR/storm-mode.nvim/commit/25cfd0cecebf2cd2906f31e7972df6ac4afc5f1b))
+* requirement versions Storm 0.7.0, and Lua 5.1 ([f76bb7e](https://github.com/HoppenR/storm-mode.nvim/commit/f76bb7eb90be1b0fa03a59049bd6eaea699d8348))
+
 ## [3.0.0](https://github.com/HoppenR/storm-mode.nvim/compare/v2.0.0...v3.0.0) (2026-11-28)
 
 

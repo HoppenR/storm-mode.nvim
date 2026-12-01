@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.1.0...v3.2.0) (2026-12-01)
+
+
+### Features
+
+* &lt;Plug&gt; mappings for close, quit and global toggle ([2b31fe1](https://github.com/HoppenR/storm-mode.nvim/commit/2b31fe1f69c423196ba8a2190ed5f59153a9bdaf))
+
 ## [3.1.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.0.0...v3.1.0) (2026-12-01)
 
 

@@ -40,7 +40,9 @@ function M.names(query, context, timeout_ms)
     local reply = Lsp.request_sync({ sym 'complete-name', query, context }, timeout_ms or TIMEOUT_MS)
     local names = {}
     for _, name in ipairs(reply or {}) do
-        if type(name) == 'string' then table.insert(names, name) end
+        -- NOTE(workaround): Storm also lists anonymous names (`@ 0`, e.g. grammar
+        -- productions without a name), which can't be typed
+        if type(name) == 'string' and not name:match('^[^(]*'):find('@ %d') then table.insert(names, name) end
     end
     table.sort(names)
     return names

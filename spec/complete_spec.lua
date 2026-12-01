@@ -23,6 +23,15 @@ describe('name completion', function()
         assert.is_true(vim.tbl_contains(names, 'core.StrBuf'))
     end)
 
+    it("leaves out Storm's anonymous names (@ 0), which can't be typed", function()
+        local request_sync = Lsp.request_sync
+        Lsp.request_sync = function() return { 'core.Str', '@ 0', 'demo.@ 12', '@ 3(core.Int)', 'core.Str.size()' } end
+        local ok, names = pcall(Complete.names, 'x')
+        Lsp.request_sync = request_sync
+        assert.is_true(ok, names)
+        assert.are.same({ 'core.Str', 'core.Str.size()' }, names)
+    end)
+
     it('completes unqualified names from the packages the file uses', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'use core:io;', '' })
         local words = vim.tbl_map(function(item) return item.word end, Complete.items('Ur', bufnr))

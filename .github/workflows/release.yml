@@ -3,9 +3,8 @@ name: Release
 # release-please created, and publishes it to LuaRocks as the rock's source.
 # Pull requests that change the packaging only build and check it.
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  release:
+    types: [published]
   # To publish a release again: run it from the tag ("Use workflow from")
   workflow_dispatch:
   pull_request:

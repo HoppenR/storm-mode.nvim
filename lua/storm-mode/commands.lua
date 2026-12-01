@@ -246,7 +246,10 @@ plug('n', 'storm-reload', '<Cmd>Storm reload<CR>', 'reload the buffer')
 plug('n', 'storm-reload-package', '<Cmd>Storm reload package<CR>', 'reload the package')
 plug('n', 'storm-errors', '<Cmd>Storm errors<CR>', 'Storm errors in the quickfix list')
 plug('n', 'storm-start', '<Cmd>Storm start<CR>', 'start storm-mode for the buffer')
+plug('n', 'storm-close', '<Cmd>Storm close<CR>', 'stop storm-mode for the buffer')
 plug('n', 'storm-restart', '<Cmd>Storm restart<CR>', 'restart Storm')
+plug('n', 'storm-quit', '<Cmd>Storm quit<CR>', 'stop Storm')
+plug('n', 'storm-global-toggle', '<Cmd>Storm global toggle<CR>', 'toggle global storm-mode')
 for _, name in ipairs({ 'content', 'error', 'recolor', 'reopen', 'tree', 'uncolor' }) do
     plug('n', 'storm-debug-' .. name, '<Cmd>Storm debug ' .. name .. '<CR>', 'debug ' .. name)
 end

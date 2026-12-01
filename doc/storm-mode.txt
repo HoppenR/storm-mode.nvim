@@ -274,7 +274,10 @@ mapped them. These <Plug> mappings are available for your own keymaps:
   <Plug>(storm-reload-package)  `:Storm reload package`
   <Plug>(storm-errors)          `:Storm errors`
   <Plug>(storm-start)           `:Storm start`
+  <Plug>(storm-close)           `:Storm close`
   <Plug>(storm-restart)         `:Storm restart`
+  <Plug>(storm-quit)            `:Storm quit`
+  <Plug>(storm-global-toggle)   `:Storm global toggle`
   <Plug>(storm-debug-content)   `:Storm debug content`
   <Plug>(storm-debug-error)     `:Storm debug error`
   <Plug>(storm-debug-recolor)   `:Storm debug recolor`

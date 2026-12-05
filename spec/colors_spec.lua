@@ -127,7 +127,7 @@ describe('colors from Storm', function()
     local lsp_stdout_spy
     local lsp_exit_spy
     local orig_apply_colors
-    ---@type {sbufnr: integer, colors: table, edit_id: integer, start_ch: integer}[]
+    ---@type {bufnr: integer, colors: table, edit_id: integer, start_ch: integer}[]
     local color_calls
     ---@type string[]
     local color_errors
@@ -189,12 +189,12 @@ describe('colors from Storm', function()
     setup(function()
         color_calls, color_errors = {}, {}
         orig_apply_colors = Buffer.apply_colors
-        Buffer.apply_colors = function(sbufnr, colors, edit_id, start_ch)
+        Buffer.apply_colors = function(b, colors, edit_id, start_ch)
             table.insert(
                 color_calls,
-                { sbufnr = sbufnr, colors = vim.deepcopy(colors), edit_id = edit_id, start_ch = start_ch }
+                { bufnr = b, colors = vim.deepcopy(colors), edit_id = edit_id, start_ch = start_ch }
             )
-            local ok, err = pcall(orig_apply_colors, sbufnr, colors, edit_id, start_ch)
+            local ok, err = pcall(orig_apply_colors, b, colors, edit_id, start_ch)
             if not ok then table.insert(color_errors, tostring(err)) end
         end
         lsp_stdout_spy = spy.on(Lsp, '_on_stdout')

@@ -22,9 +22,9 @@ describe('Storm lifecycle', function()
 
     setup(function()
         orig_apply_colors = Buffer.apply_colors
-        Buffer.apply_colors = function(sbufnr, colors, edit_id, start_ch)
+        Buffer.apply_colors = function(b, colors, edit_id, start_ch)
             table.insert(color_calls, { id = edit_id, n = #colors })
-            return orig_apply_colors(sbufnr, colors, edit_id, start_ch)
+            return orig_apply_colors(b, colors, edit_id, start_ch)
         end
     end)
 

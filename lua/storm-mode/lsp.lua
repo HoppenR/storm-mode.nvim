@@ -86,14 +86,14 @@ function M.resolve(message)
     if queue ~= nil and #queue > 0 then
         table.remove(queue, 1)(args)
     elseif header == 'color' then
-        local sbufnr = args[1] --[[@as integer]]
+        local bufnr = args[1] --[[@as integer]]
         local edit_id = args[2] --[[@as integer]]
         local start = args[3] --[[@as integer]]
         local colors = {} ---@type [integer, storm-mode.sym|vim.NIL][]
         for i = 4, #args - 1, 2 do
             table.insert(colors, { args[i], args[i + 1] })
         end
-        require('storm-mode.buffer').apply_colors(sbufnr, colors, edit_id, start)
+        require('storm-mode.buffer').apply_colors(bufnr, colors, edit_id, start)
     else
         Output.notify('unhandled message: ' .. header, vim.log.levels.WARN)
     end

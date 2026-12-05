@@ -54,6 +54,15 @@ function M.level_of(text)
     return vim.log.levels.INFO
 end
 
+---A notification per line
+---@param text string
+---@param level? integer the same level for every line, instead of one per line
+function M.notify_lines(text, level)
+    for line in M.trim(text):gmatch('[^\n]+') do
+        M.notify(line, level or M.level_of(line))
+    end
+end
+
 ---Milliseconds within which streamed lines are shown together
 local BATCH_MS = 50
 

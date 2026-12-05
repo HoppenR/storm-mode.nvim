@@ -110,4 +110,12 @@ describe('output', function()
         assert.are.equal(vim.log.levels.ERROR, Output.level_of('While processing (debug):\nboom'))
         assert.are.equal(vim.log.levels.ERROR, Output.level_of('@a.bs(1-2): Type error: x'))
     end)
+
+    it('notify_lines gives each line its own notification and level', function()
+        Output.notify_lines('WARNING storm::File: not in a package\nOpened a.bs in 3 ms\n\n')
+        assert.are.same({
+            { msg = 'Storm: WARNING storm::File: not in a package', level = vim.log.levels.WARN },
+            { msg = 'Storm: Opened a.bs in 3 ms', level = vim.log.levels.INFO },
+        }, out.notifications)
+    end)
 end)

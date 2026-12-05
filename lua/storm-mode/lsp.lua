@@ -202,7 +202,7 @@ end
 ---@param message storm-mode.lsp.message?
 function M.capture_notify(message)
     M.capture(message, {
-        on_done = function(text) Output.notify(text, Output.level_of(text)) end,
+        on_done = Output.notify_lines,
     })
 end
 
@@ -289,16 +289,22 @@ function M.start_compiler()
     if vim.uv.fs_stat(Config.compiler) == nil then error('`storm` binary not found: ' .. Config.compiler) end
     -- The callbacks run from the event loop, once proc is set below
     local proc ---@type storm-mode.lsp.proc
+    -- Stream stderr as logger warnings
+    local errors = Output.stream(function(block) Output.notify_lines(block, vim.log.levels.WARN) end)
     local ok, obj = pcall(vim.system, { Config.compiler, unpack(M.compiler_args()) }, {
         stdin = true,
         stdout = function(err, data)
             if current == proc then M._on_stdout(err, data) end
         end,
-        -- Storm writes everything to stdout, but don't let a full stderr pipe block it
+        -- Some of Storm's warnings (e.g. about include paths) go to stderr
         stderr = function(_, data)
-            if data and current == proc then vim.schedule(function() Output.notify(data, vim.log.levels.WARN) end) end
+            if data and current == proc then errors:push(data) end
         end,
-    }, function(result) M._on_exit(result.code, result.signal, proc) end)
+    }, function(result)
+        -- A fast event: flushing notifies right away
+        vim.schedule(function() errors:flush() end)
+        M._on_exit(result.code, result.signal, proc)
+    end)
     if not ok then error('failed to start Storm: ' .. tostring(obj)) end
     proc = { obj = obj, stopping = false, restart = false }
 

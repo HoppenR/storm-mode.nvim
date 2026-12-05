@@ -29,10 +29,9 @@ local augroup = vim.api.nvim_create_augroup('StormMode', { clear = true })
 local ns_id = vim.api.nvim_create_namespace('storm-mode')
 ---@type table<integer, integer[]>  -- bufnr → autocmd ids
 M.buf_autocmd_handlers = {}
----@type table<integer, integer>
-local sbuf_to_buf = {}
----@type table<integer, integer>
-local buf_to_sbuf = {}
+---Buffers in storm-mode. Storm knows each one by its buffer number
+---@type table<integer, true>
+local enabled = {}
 ---Current content; every line ends in '\n', as on_bytes counts
 ---@type table<integer, string>
 local bufcontents = {}
@@ -60,9 +59,6 @@ local last_point = {}
 ---Counts scheduled syntax checks per buffer; only the latest one runs
 ---@type table<integer, integer>
 local check_generation = {}
----@type integer
-local next_sbufnr = 1
-
 local POINT_DISTANCE = 500
 local INDENT_TIMEOUT_MS = 500
 local CHECK_DELAY_MS = 500
@@ -75,7 +71,7 @@ local function schedule_check(bufnr)
     check_generation[bufnr] = generation
     vim.defer_fn(function()
         -- Config is checked again: diagnostics may have been turned off meanwhile
-        if check_generation[bufnr] == generation and buf_to_sbuf[bufnr] ~= nil and Config.diagnostics then
+        if check_generation[bufnr] == generation and enabled[bufnr] and Config.diagnostics then
             require('storm-mode.errors').check(bufnr)
         end
     end, CHECK_DELAY_MS)
@@ -224,7 +220,7 @@ end
 ---@param bufnr integer
 function M.set_mode_if_supported(bufnr)
     local ext = vim.fn.expand('#' .. bufnr .. ':e')
-    if buf_to_sbuf[bufnr] ~= nil or ext == '' or not Lsp.is_running() then return end
+    if enabled[bufnr] or ext == '' or not Lsp.is_running() then return end
     Lsp.request({ sym 'supported', ext }, function(reply)
         if reply and reply[2] == sym 't' and vim.api.nvim_buf_is_loaded(bufnr) then M.set_mode(bufnr) end
     end)
@@ -262,7 +258,7 @@ local function send_open(bufnr)
     last_point[bufnr] = M.cursor_char(bufnr)
     Lsp.capture_notify({
         sym 'open',
-        buf_to_sbuf[bufnr],
+        bufnr,
         vim.api.nvim_buf_get_name(bufnr),
         bufcontents[bufnr],
         last_point[bufnr],
@@ -271,7 +267,7 @@ end
 
 ---Re-open every storm-mode buffer; runs when a new Storm process starts
 function M.reopen_all()
-    for bufnr in pairs(buf_to_sbuf) do
+    for bufnr in pairs(enabled) do
         if vim.api.nvim_buf_is_loaded(bufnr) then send_open(bufnr) end
     end
 end
@@ -281,7 +277,7 @@ Lsp.on_start(M.reopen_all)
 ---Re-open the current buffer in Storm, in case it has gotten out of sync
 function M.debug_reopen()
     local bufnr = vim.api.nvim_get_current_buf()
-    if buf_to_sbuf[bufnr] == nil then return end
+    if not enabled[bufnr] then return end
     if Lsp.is_running() then
         send_open(bufnr)
     else
@@ -295,7 +291,7 @@ function M.debug_uncolor() vim.api.nvim_buf_clear_namespace(vim.api.nvim_get_cur
 ---Turn on storm-mode for a buffer
 ---@param bufnr integer
 function M.set_mode(bufnr)
-    if buf_to_sbuf[bufnr] ~= nil then
+    if enabled[bufnr] then
         Lsp.start() -- in storm-mode already: Storm may have exited
         return
     end
@@ -370,10 +366,7 @@ function M.set_mode(bufnr)
     vim.api.nvim_buf_call(bufnr, function() vim.opt_local.complete:prepend(source) end)
     saved_settings[bufnr] = saved
 
-    local sbufnr = next_sbufnr
-    buf_to_sbuf[bufnr] = sbufnr
-    sbuf_to_buf[sbufnr] = bufnr
-    next_sbufnr = next_sbufnr + 1
+    enabled[bufnr] = true
 
     local token = {}
     attach_token[bufnr] = token
@@ -399,8 +392,7 @@ end
 
 ---@param bufnr integer
 function M.unset_mode(bufnr)
-    local sbufnr = buf_to_sbuf[bufnr]
-    if sbufnr == nil then return end
+    if not enabled[bufnr] then return end
 
     for _, autocmd_id in ipairs(M.buf_autocmd_handlers[bufnr] or {}) do
         pcall(vim.api.nvim_del_autocmd, autocmd_id)
@@ -429,8 +421,7 @@ function M.unset_mode(bufnr)
     saved_settings[bufnr] = nil
     attach_token[bufnr] = nil
 
-    buf_to_sbuf[bufnr] = nil
-    sbuf_to_buf[sbufnr] = nil
+    enabled[bufnr] = nil
     M.buf_autocmd_handlers[bufnr] = nil
     bufcontents[bufnr] = nil
     buf_snapshots[bufnr] = nil
@@ -438,7 +429,7 @@ function M.unset_mode(bufnr)
     last_edit_id[bufnr] = nil
     pending_hunks[bufnr] = nil
 
-    if Lsp.is_running() then Lsp.send({ sym 'close', sbufnr }) end
+    if Lsp.is_running() then Lsp.send({ sym 'close', bufnr }) end
     -- Detaching is lazy (on_bytes returns true); on_detach fires on unload
 end
 
@@ -569,7 +560,7 @@ local function send_edit(bufnr, byte_offset, old_len, newstr)
         new_len = #newstr,
     })
 
-    Lsp.send({ sym 'edit', buf_to_sbuf[bufnr], edit_id, startchar, endchar, newstr })
+    Lsp.send({ sym 'edit', bufnr, edit_id, startchar, endchar, newstr })
     last_point[bufnr] = startchar -- Storm takes an edit's start as the cursor position
 end
 
@@ -634,7 +625,7 @@ function M.on_bytes(
 end
 
 function M.quit()
-    local bufs = vim.tbl_keys(buf_to_sbuf)
+    local bufs = vim.tbl_keys(enabled)
     for _, bufnr in ipairs(bufs) do
         M.unset_mode(bufnr)
     end
@@ -645,40 +636,39 @@ end
 ---@param opts vim.AutocmdOpts
 function M.auto_update_cursor(opts)
     local bufnr = opts.buf
-    local sbufnr = buf_to_sbuf[bufnr]
-    if sbufnr == nil then return end
+    if not enabled[bufnr] then return end
     M.flush(bufnr)
     local pos = M.cursor_char(bufnr)
     -- Storm only needs a rough position
     if last_point[bufnr] and math.abs(pos - last_point[bufnr]) <= POINT_DISTANCE then return end
     last_point[bufnr] = pos
-    Lsp.send({ sym 'point', sbufnr, pos })
+    Lsp.send({ sym 'point', bufnr, pos })
 end
 
 ---Storm's id for a storm-mode buffer, with all changes sent; nil otherwise
 ---@param bufnr integer
 ---@return integer?
 function M.storm_id(bufnr)
-    if buf_to_sbuf[bufnr] == nil then return nil end
+    if not enabled[bufnr] then return nil end
     M.flush(bufnr)
-    return buf_to_sbuf[bufnr]
+    return bufnr
 end
 
 ---Whether a buffer is in storm-mode; if not, say how to start it
 ---@param bufnr? integer default: the current buffer
 ---@return boolean
 function M.require_mode(bufnr)
-    if buf_to_sbuf[bufnr or vim.api.nvim_get_current_buf()] ~= nil then return true end
+    if enabled[bufnr or vim.api.nvim_get_current_buf()] then return true end
     Output.notify('the buffer is not in storm-mode, see :Storm start', vim.log.levels.WARN)
     return false
 end
 
 ---Send a debug request for the current buffer and print Storm's answer
----@param message_for fun(sbufnr: integer): storm-mode.lsp.message
+---@param message_for fun(bufnr: integer): storm-mode.lsp.message
 local function debug_request(message_for)
-    local sbufnr = M.storm_id(vim.api.nvim_get_current_buf())
-    if sbufnr == nil then return end
-    Lsp.capture(message_for(sbufnr), {
+    local bufnr = M.storm_id(vim.api.nvim_get_current_buf())
+    if bufnr == nil then return end
+    Lsp.capture(message_for(bufnr), {
         on_done = function(text, _, err)
             if err then return end
             Output.echo(text, { kind = 'list_cmd' })
@@ -688,26 +678,25 @@ end
 
 ---Print the first syntax error of the current buffer, as Storm reports it
 function M.debug_error()
-    debug_request(function(sbufnr) return { sym 'error', sbufnr } end)
+    debug_request(function(bufnr) return { sym 'error', bufnr } end)
 end
 
 ---Request color information again
 function M.debug_recolor()
     local bufnr = vim.api.nvim_get_current_buf()
-    local sbufnr = buf_to_sbuf[bufnr]
-    if sbufnr == nil then return end
+    if not enabled[bufnr] then return end
     M.flush(bufnr)
-    Lsp.send({ sym 'color', sbufnr })
+    Lsp.send({ sym 'color', bufnr })
 end
 
 ---Print Storm's syntax tree of the current buffer
 function M.debug_tree()
-    debug_request(function(sbufnr) return { sym 'debug', sbufnr, sym 't' } end)
+    debug_request(function(bufnr) return { sym 'debug', bufnr, sym 't' } end)
 end
 
 ---Print Storm's view of the content of the current buffer
 function M.debug_content()
-    debug_request(function(sbufnr) return { sym 'debug', sbufnr, vim.NIL } end)
+    debug_request(function(bufnr) return { sym 'debug', bufnr, vim.NIL } end)
 end
 
 ---Delete extmarks overlapping the range (not just touching it), and empty ones in it
@@ -731,13 +720,12 @@ end
 
 ---Color the buffer with Storm's colors for the snapshot at edit_id, mapped to the
 ---current buffer through the edit log
----@param sbufnr integer
+---@param bufnr integer
 ---@param colors [integer, storm-mode.sym|vim.NIL][] spans; nil means no color
 ---@param edit_id integer the edit id we sent with the edit (0 for open)
 ---@param start_ch integer first codepoint Storm chose to re-colour from
-function M.apply_colors(sbufnr, colors, edit_id, start_ch)
-    local bufnr = sbuf_to_buf[sbufnr]
-    if bufnr == nil then return end
+function M.apply_colors(bufnr, colors, edit_id, start_ch)
+    if not enabled[bufnr] then return end
     M.flush(bufnr) -- extmarks are placed using the cached content
 
     local snaps = buf_snapshots[bufnr]
@@ -817,11 +805,10 @@ function M.indentexpr()
     local first = line:find('[^ \t]')
     -- -1 means "use 'autoindent'" (the previous line's indent), not "keep"
     local fallback = first and vim.fn.indent(lnum) or -1
-    local sbufnr = M.storm_id(bufnr) -- sends pending changes first
-    if sbufnr == nil then return fallback end
+    if M.storm_id(bufnr) == nil then return fallback end -- sends pending changes first
     local pos = char_at(bufnr, lnum - 1, first and first - 1 or #line)
-    local reply = Lsp.request_sync({ sym 'indent', sbufnr, pos }, INDENT_TIMEOUT_MS)
-    if reply == nil or reply[1] ~= sbufnr then return fallback end
+    local reply = Lsp.request_sync({ sym 'indent', bufnr, pos }, INDENT_TIMEOUT_MS)
+    if reply == nil or reply[1] ~= bufnr then return fallback end
 
     local kind = tostring(reply[2])
     local value = reply[3] --[[@as integer]]

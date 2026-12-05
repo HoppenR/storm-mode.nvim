@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.2.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.1.0...v3.2.0) (2026-12-05)
+
+
+### Features
+
+* &lt;Plug&gt; mappings for close, quit and global toggle ([2b31fe1](https://github.com/HoppenR/storm-mode.nvim/commit/2b31fe1f69c423196ba8a2190ed5f59153a9bdaf))
+
+
+### Bug Fixes
+
+* **complete:** leave out Storm's anonymous names (@ 0), which can't be typed ([cb6b973](https://github.com/HoppenR/storm-mode.nvim/commit/cb6b9732ba6cd54e920be2f5df58cd3884e9a21d))
+* show Storm's output a whole line at a time ([1db6e68](https://github.com/HoppenR/storm-mode.nvim/commit/1db6e68cb3c95c87b0b547d986446fa0a5f0c6a9))
+
 ## [3.1.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.0.0...v3.1.0) (2026-12-01)
 
 

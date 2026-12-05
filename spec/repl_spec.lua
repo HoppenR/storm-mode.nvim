@@ -20,24 +20,24 @@ describe('REPL buffer', function()
     end
 
     setup(function()
-        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
+        StormTest.settings({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit('spec/test_data/demo/main.bs')
         src = vim.api.nvim_get_current_buf()
-        vim.cmd.Storm('start')
+        StormTest.start()
     end)
 
     teardown(function()
-        vim.cmd.Storm('quit')
+        StormTest.stop()
         wait(function() return not Lsp.is_running() end)
         if Repl.buf() then vim.api.nvim_buf_delete(Repl.buf(), { force = true }) end
         vim.api.nvim_buf_delete(src, { force = true })
-        require('storm-mode').setup({ include = {} })
+        StormTest.settings({ include = {} })
     end)
 
     before_each(function()
         vim.cmd('silent! only')
         vim.api.nvim_set_current_buf(src)
-        vim.cmd.Storm('start') -- :Storm quit (below) turns storm-mode off
+        StormTest.start() -- a test below stops it
         vim.cmd.Storm('repl')
         Repl.reset() -- each test starts with a new REPL
         out = StormTest.record()
@@ -68,12 +68,13 @@ describe('REPL buffer', function()
     end)
 
     it('completes Storm names, from the package of the buffer it was opened from', function()
+        assert.matches('storm%-mode%.complete', vim.bo[Repl.buf()].omnifunc)
+        vim.api.nvim_set_current_buf(Repl.buf())
         local words = vim.tbl_map(
             function(item) return item.word end,
-            require('storm-mode.complete').items('gre', Repl.buf())
+            require('storm-mode.complete').omnifunc(0, 'gre')
         )
         assert.are.same({ 'greet' }, words)
-        assert.matches('storm%-mode%.complete', vim.bo[Repl.buf()].complete)
     end)
 
     it('recalls earlier inputs with <Up>', function()
@@ -108,14 +109,16 @@ describe('REPL buffer', function()
         assert.is_true(wait(function() return lines()[#lines() - 1]:find('Can not find "z"', 1, true) ~= nil end))
     end)
 
-    it('is cleared when a new Storm process starts, after saying that Storm stopped', function()
+    it('starts over with a new Storm', function()
         submit('2 + 2')
         assert.is_true(has_line('=> 4'))
-        vim.cmd.Storm('quit')
-        assert.is_true(has_line('-- Storm stopped; the REPL starts over with the next Storm --'))
+        StormTest.stop()
         vim.api.nvim_set_current_buf(src)
-        vim.cmd.Storm('start')
-        assert.is_true(wait(function() return Lsp.is_running() and #lines() == 1 end))
-        assert.are.same({ 'bs> ' }, lines())
+        StormTest.start()
+        vim.api.nvim_set_current_buf(Repl.buf())
+        submit('1 + 1')
+        assert.is_true(has_line('=> 2'))
+        assert.is_true(has_line('-- A new Storm: the REPL started over --'))
+        assert.is_false(has_line('=> 4'))
     end)
 end)

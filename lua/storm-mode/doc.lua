@@ -1,11 +1,15 @@
--- Documentation from Storm, in a split (`:Storm doc`) or a floating window (K)
+-- Documentation from Storm: rendering it (also for hover), and the `:Storm doc`
+-- split with links and history
 local M = {}
 
 local Complete = require('storm-mode.complete')
+local Lsp = require('storm-mode.lsp')
 local Names = require('storm-mode.names')
 local Protocol = require('storm-mode.protocol')
 
 local HISTORY_SIZE = 20
+---Milliseconds to wait for Storm's documentation
+local DOC_TIMEOUT_MS = 3000
 local ns_id = vim.api.nvim_create_namespace('storm-mode.doc')
 
 ---@class storm-mode.doc.link
@@ -15,20 +19,12 @@ local ns_id = vim.api.nvim_create_namespace('storm-mode.doc')
 ---@field target {name?: string, file?: string, offset?: integer, nav?: 'back'|'forward'}
 
 ---@class storm-mode.doc.view
----@field history {name: string, context: string, prefixes: string[]}[]
+---@field history {name: string, context: string, prefixes: string[], source: integer}[] `source`: whose Storm is asked
 ---@field index integer current entry in history
 ---@field links storm-mode.doc.link[]
----@field float boolean
 
 ---@type table<integer, storm-mode.doc.view> by documentation buffer
 local views = {}
-
----The floating window opened by K, if any
----@type {win: integer, buf: integer}?
-local float
-
-------------------------------------------------------------------------------
--- Rendering
 
 ---@class storm-mode.doc.builder
 ---@field lines string[]
@@ -155,36 +151,14 @@ function M.render(docs, view)
     return b
 end
 
-------------------------------------------------------------------------------
--- Views
-
-local function close_float()
-    if float and vim.api.nvim_win_is_valid(float.win) then vim.api.nvim_win_close(float.win, true) end
-    float = nil
-end
-
----Size the floating window to its content
-local function resize_float(win, lines)
-    local width = 0
-    for _, line in ipairs(lines) do
-        width = math.max(width, vim.fn.strdisplaywidth(line))
-    end
-    width = math.max(math.min(width, 80, vim.o.columns - 4), 10)
-    local height = 0
-    for _, line in ipairs(lines) do
-        height = height + math.max(1, math.ceil(vim.fn.strdisplaywidth(line) / width))
-    end
-    height = math.max(math.min(height, 20, vim.o.lines - 4), 1)
-    vim.api.nvim_win_set_config(win, { width = width, height = height })
-end
-
 ---Show the current history entry of a view
 ---@param buf integer
 ---@return boolean found
 local function render_view(buf)
     local view = views[buf]
     local entry = view.history[view.index]
-    local docs, err = Names.docs(entry.name, entry.context, entry.prefixes)
+    local scope = { context = entry.context, prefixes = entry.prefixes }
+    local docs, err = Lsp.request_sync(entry.source, 'storm/docs', { name = entry.name, scope = scope }, DOC_TIMEOUT_MS)
     if docs == nil then
         vim.notify('Storm: documentation request failed: ' .. tostring(err), vim.log.levels.ERROR)
         return false
@@ -207,7 +181,6 @@ local function render_view(buf)
 
     for _, win in ipairs(vim.fn.win_findbuf(buf)) do
         vim.api.nvim_win_set_cursor(win, { 1, 0 })
-        if view.float then resize_float(win, b.lines) end
     end
     return true
 end
@@ -217,15 +190,16 @@ end
 ---@param name string
 ---@param context string
 ---@param prefixes? string[] `use`d packages of the source buffer (see names.lua)
+---@param source integer the buffer it was looked up from, whose Storm is asked
 ---@return boolean found
-local function navigate(buf, name, context, prefixes)
+local function navigate(buf, name, context, prefixes, source)
     local view = views[buf]
     local previous = view.index
     -- Drop the forward history, keep at most HISTORY_SIZE entries
     for i = #view.history, view.index + 1, -1 do
         table.remove(view.history, i)
     end
-    table.insert(view.history, { name = name, context = context, prefixes = prefixes or {} })
+    table.insert(view.history, { name = name, context = context, prefixes = prefixes or {}, source = source })
     if #view.history > HISTORY_SIZE then table.remove(view.history, 1) end
     view.index = #view.history
     if not render_view(buf) then
@@ -260,24 +234,21 @@ function M.follow_link()
                 go(buf, nav == 'back' and -1 or 1)
             elseif name then
                 local entry = view.history[view.index]
-                navigate(buf, name, entry.context, entry.prefixes)
+                navigate(buf, name, entry.context, entry.prefixes, entry.source)
             elseif file then
                 if vim.fn.filereadable(file) == 0 then
                     vim.notify('Storm: cannot open ' .. file, vim.log.levels.WARN)
                     return
                 end
-                if view.float then
-                    close_float()
-                else
-                    vim.cmd('wincmd p')
-                end
+                vim.cmd('wincmd p')
                 -- Not :edit, which fails (E37) if the file is loaded and modified
                 local target_buf = vim.fn.bufadd(vim.fn.fnamemodify(file, ':p'))
                 vim.fn.bufload(target_buf)
                 vim.bo[target_buf].buflisted = true
                 vim.api.nvim_win_set_buf(0, target_buf)
-                local lnum, col = Protocol.char_pos(vim.api.nvim_buf_get_lines(0, 0, -1, false), link.target.offset)
-                vim.api.nvim_win_set_cursor(0, { lnum, col - 1 })
+                local lnum, target_col =
+                    Protocol.char_pos(vim.api.nvim_buf_get_lines(0, 0, -1, false), link.target.offset)
+                vim.api.nvim_win_set_cursor(0, { lnum, target_col - 1 })
             end
             return
         end
@@ -285,13 +256,12 @@ function M.follow_link()
 end
 
 ---Create a documentation buffer with its keymaps
----@param is_float boolean
 ---@return integer buf
-local function new_view_buffer(is_float)
+local function new_view_buffer()
     local buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].bufhidden = 'wipe'
     vim.bo[buf].filetype = 'storm-doc'
-    views[buf] = { history = {}, index = 0, links = {}, float = is_float }
+    views[buf] = { history = {}, index = 0, links = {} }
     local function map(lhs, fn, desc) vim.keymap.set('n', lhs, fn, { buffer = buf, nowait = true, desc = desc }) end
     map('<CR>', M.follow_link, 'Storm: follow link')
     map('<C-o>', function() go(buf, -1) end, 'Storm: previous documentation')
@@ -310,12 +280,13 @@ end
 function M.show(name, context)
     context = context or Complete.context()
     local buf
-    for b, view in pairs(views) do
-        if not view.float and vim.api.nvim_buf_is_valid(b) then buf = b end
+    for b in pairs(views) do
+        if vim.api.nvim_buf_is_valid(b) then buf = b end
     end
     local created = buf == nil
-    buf = buf or new_view_buffer(false)
-    if not navigate(buf, name, context, Names.use_prefixes(vim.api.nvim_get_current_buf())) then
+    buf = buf or new_view_buffer()
+    local source = vim.api.nvim_get_current_buf()
+    if not navigate(buf, name, context, Names.use_prefixes(source), source) then
         if created then vim.api.nvim_buf_delete(buf, { force = true }) end
         return
     end
@@ -328,63 +299,5 @@ function M.show(name, context)
         vim.wo.linebreak = true
     end
 end
-
----Documentation for the name under the cursor in a float, or move into it
-function M.hover()
-    if float and vim.api.nvim_win_is_valid(float.win) then
-        vim.api.nvim_set_current_win(float.win)
-        return
-    end
-    if not require('storm-mode.buffer').require_mode() then return end
-    local name = Complete.name_at_cursor()
-    if name == nil then
-        vim.notify('Storm: no name under the cursor', vim.log.levels.WARN)
-        return
-    end
-    local buf = new_view_buffer(true)
-    if not navigate(buf, name, Complete.context(), Names.use_prefixes(vim.api.nvim_get_current_buf())) then
-        vim.api.nvim_buf_delete(buf, { force = true })
-        return
-    end
-    local win = vim.api.nvim_open_win(buf, false, {
-        relative = 'cursor',
-        row = 1,
-        col = 0,
-        width = 10,
-        height = 1,
-        style = 'minimal',
-        border = 'rounded',
-        focusable = true,
-    })
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    resize_float(win, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
-    float = { win = win, buf = buf }
-
-    -- On CursorMoved: entering the float fires BufLeave/WinLeave in the source
-    vim.api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'InsertEnter' }, {
-        buffer = vim.api.nvim_get_current_buf(),
-        callback = function()
-            if float == nil or float.buf ~= buf then
-                return true -- this float is gone: remove the autocmd
-            end
-            if vim.api.nvim_get_current_win() ~= win then
-                close_float()
-                return true
-            end
-        end,
-    })
-    vim.api.nvim_create_autocmd('WinClosed', {
-        pattern = tostring(win),
-        once = true,
-        callback = function()
-            if float and float.win == win then float = nil end
-        end,
-    })
-end
-
----The floating window opened by K, for tests
----@return {win: integer, buf: integer}?
-function M._float() return float end
 
 return M

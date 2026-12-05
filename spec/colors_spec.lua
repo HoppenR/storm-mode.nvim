@@ -1,325 +1,139 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Coloring buffers from Storm's color messages: first with Storm stubbed out,
--- then against a real Storm.
-local Buffer = require('storm-mode.buffer')
+-- Storm's colors as semantic tokens, against a real Storm: after any edits, a
+-- buffer has the colors Storm gives the same text in a newly opened buffer
 local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.protocol').sym
-local small_extmarks = {
-    { 1, 0, 0 },
-    { 2, 0, 4 },
-    { 3, 0, 18 },
-    { 4, 0, 22 },
-    { 5, 0, 27 },
-    { 6, 0, 31 },
-    { 7, 1, 4 },
-    { 8, 1, 11 },
-    { 9, 1, 17 },
-}
-local small_bufcolors = {
-    { 3, sym 'type-name' },
-    { 1, vim.NIL },
-    { 13, sym 'fn-name' },
-    { 1, vim.NIL },
-    { 3, sym 'type-name' },
-    { 1, vim.NIL },
-    { 3, sym 'var-name' },
-    { 2, vim.NIL },
-    { 3, sym 'type-name' },
-    { 1, vim.NIL },
-    { 3, sym 'var-name' },
-    { 8, vim.NIL },
-    { 6, sym 'keyword' },
-    { 1, vim.NIL },
-    { 3, sym 'var-name' },
-    { 3, vim.NIL },
-    { 3, sym 'var-name' },
-    { 3, vim.NIL },
-}
 
----Extmarks as {start_row, start_col, end_row, end_col, hl_group}
-local function marks(bufnr)
-    local result = {}
-    for _, m in
-        ipairs(
-            vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, { details = true })
-        )
-    do
-        table.insert(result, { m[2], m[3], m[4].end_row, m[4].end_col, m[4].hl_group })
+local function wait(cond, ms) return vim.wait(ms or StormTest.TIMEOUT_MS, cond, 20) end
+
+---The buffer's semantic tokens, as "line:col-end type", in order
+---@param bufnr integer
+---@return string
+local function tokens(bufnr)
+    local out, seen = {}, {}
+    for row, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
+        for col = 0, #line - 1 do
+            for _, t in ipairs(vim.lsp.semantic_tokens.get_at_pos(bufnr, row - 1, col) or {}) do
+                local key = string.format('%d:%d-%d %s', t.line, t.start_col, t.end_col, t.type)
+                if not seen[key] then
+                    seen[key] = true
+                    table.insert(out, key)
+                end
+            end
+        end
     end
-    return result
+    return table.concat(out, ', ')
 end
-
-describe('colors', function()
-    local lsp_send_stub, lsp_start_stub
-    local bufnr
-
-    setup(function()
-        lsp_send_stub = stub.new(Lsp, 'send')
-        -- set_mode and flush start Storm; these tests don't use a real one
-        lsp_start_stub = stub.new(Lsp, 'start')
-    end)
-
-    teardown(function()
-        lsp_send_stub:revert()
-        lsp_start_stub:revert()
-    end)
-
-    before_each(function()
-        lsp_send_stub:clear()
-        lsp_start_stub:clear()
-        vim.cmd.edit('spec/test_data/small_source.bs')
-        bufnr = vim.api.nvim_get_current_buf()
-    end)
-
-    after_each(function() vim.api.nvim_buf_delete(bufnr, { force = true }) end)
-
-    it('applies colors', function()
-        Buffer.set_mode(bufnr)
-        assert.stub(lsp_send_stub).was_called_with(match.is_messagetype(sym 'open'))
-        assert.False(Lsp.is_running())
-        Buffer.apply_colors(Buffer.storm_id(bufnr), small_bufcolors, 0, 0)
-        assert.are_same(
-            small_extmarks,
-            vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, {})
-        )
-    end)
-
-    it('uncolored spans remove old colors, but not touching neighbours', function()
-        Buffer.set_mode(bufnr)
-        local id = Buffer.storm_id(bufnr)
-        Buffer.apply_colors(id, small_bufcolors, 0, 0)
-        -- Recolor from character 4: "addTwoNumbers" is no longer a function name
-        Buffer.apply_colors(id, { { 13, vim.NIL } }, 0, 4)
-        local m = marks(bufnr)
-        assert.are.same({ 0, 0, 0, 3, 'Type' }, m[1], '"Int" before the span is kept')
-        assert.are.same({ 0, 18, 0, 21, 'Type' }, m[2], '"Int" after the span is kept')
-        assert.are.equal(#small_extmarks - 1, #m)
-    end)
-
-    it('text typed next to a token is not colored like it', function()
-        Buffer.set_mode(bufnr)
-        Buffer.apply_colors(Buffer.storm_id(bufnr), small_bufcolors, 0, 0)
-        vim.api.nvim_buf_set_text(bufnr, 0, 0, 0, 0, { 'X' }) -- before "Int"
-        vim.api.nvim_buf_set_text(bufnr, 0, 4, 0, 4, { 'Y' }) -- after "Int"
-        assert.are.same({ 0, 1, 0, 4, 'Type' }, marks(bufnr)[1])
-    end)
-
-    it('keeps the snapshot for later color messages of the same edit', function()
-        Buffer.set_mode(bufnr)
-        local id = Buffer.storm_id(bufnr)
-        -- Storm first sends an uncolored update, then the real colors
-        Buffer.apply_colors(id, { { 62, vim.NIL } }, 0, 0)
-        assert.are.same({}, marks(bufnr))
-        Buffer.apply_colors(id, small_bufcolors, 0, 0)
-        assert.are.equal(#small_extmarks, #marks(bufnr))
-    end)
-end)
-
-local function wait_condition(cond, timeout_ms)
-    local ok, _ = vim.wait(timeout_ms or 1000, cond, 20)
-    return ok
-end
-
-local function read_buffer(bufnr) return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), '\n') .. '\n' end
 
 describe('colors from Storm', function()
-    local bufnr
-    local lsp_stdout_spy
-    local lsp_exit_spy
-    local orig_apply_colors
-    ---@type {bufnr: integer, colors: table, edit_id: integer, start_ch: integer}[]
-    local color_calls
-    ---@type string[]
-    local color_errors
+    local bufnr, file
 
-    ---Errors in apply_colors (a vim.schedule callback, so only printed)
-    local function find_color_call(edit_id)
-        for _, call in ipairs(color_calls) do
-            if call.edit_id == edit_id then return call end
-        end
+    ---Storm's colors for `text`, in a new Storm buffer
+    local function colors_of(text)
+        local other = vim.fn.tempname() .. '.bs'
+        vim.fn.writefile(vim.split(text, '\n', { plain = true }), other, 'b')
+        vim.cmd.split(other)
+        local b = vim.api.nvim_get_current_buf()
+        StormTest.start()
+        -- Storm colors a new buffer in two steps: wait for the second
+        local last, stable_since = nil, vim.uv.now()
+        wait(function()
+            local now = tokens(b)
+            if now ~= last then
+                last, stable_since = now, vim.uv.now()
+            end
+            return now ~= '' and vim.uv.now() - stable_since > 1200
+        end)
+        vim.cmd('bwipeout!')
+        vim.fn.delete(other)
+        return last
     end
 
-    local function last_edit_id() return Buffer._debug_state(bufnr).last_edit_id end
-
-    ---Wait for Storm to answer the most recent edit, then check the invariants
-    local function wait_and_check(what)
-        local id = last_edit_id()
-        assert.True(
-            wait_condition(function() return find_color_call(id) ~= nil end, 3000),
-            string.format('%s: no color response for edit_id=%d', what, id)
+    ---The buffer's colors become those of its text, newly opened
+    local function assert_colors(what)
+        local expected = colors_of(StormTest.buffer_text(bufnr))
+        vim.api.nvim_set_current_buf(bufnr)
+        assert.is_true(
+            wait(function() return tokens(bufnr) == expected end, 5000),
+            what .. ': ' .. tokens(bufnr) .. '\nexpected: ' .. expected
         )
-        assert.are.same({}, color_errors, what .. ': apply_colors raised errors')
-        assert.are.equal(
-            read_buffer(bufnr),
-            Buffer._debug_state(bufnr).content,
-            what .. ': cached content out of sync with buffer'
-        )
-
-        -- (line_count, 0) is valid: marks end up there when the end is deleted
-        local line_count = vim.api.nvim_buf_line_count(bufnr)
-        for _, em in
-            ipairs(
-                vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    vim.api.nvim_get_namespaces()['storm-mode'],
-                    0,
-                    -1,
-                    { details = true }
-                )
-            )
-        do
-            local d = em[4]
-            local function valid(row, col) return row < line_count or (row == line_count and col == 0) end
-            local in_bounds = valid(em[2], em[3]) and valid(d.end_row, d.end_col)
-            assert.True(
-                in_bounds,
-                string.format(
-                    '%s: extmark (%d,%d)-(%d,%d) out of bounds (%d lines)',
-                    what,
-                    em[2],
-                    em[3],
-                    d.end_row,
-                    d.end_col,
-                    line_count
-                )
-            )
-        end
     end
 
     setup(function()
-        color_calls, color_errors = {}, {}
-        orig_apply_colors = Buffer.apply_colors
-        Buffer.apply_colors = function(b, colors, edit_id, start_ch)
-            table.insert(
-                color_calls,
-                { bufnr = b, colors = vim.deepcopy(colors), edit_id = edit_id, start_ch = start_ch }
-            )
-            local ok, err = pcall(orig_apply_colors, b, colors, edit_id, start_ch)
-            if not ok then table.insert(color_errors, tostring(err)) end
-        end
-        lsp_stdout_spy = spy.on(Lsp, '_on_stdout')
-        lsp_exit_spy = spy.on(Lsp, '_on_exit')
-
-        vim.cmd.edit('spec/test_data/small_source.bs')
-        bufnr = vim.api.nvim_get_current_buf()
-
-        vim.cmd.Storm('start')
-        assert.True(
-            wait_condition(function() return #lsp_stdout_spy.calls > 0 end, 2000),
-            'Storm did not start (no stdout within 2s)'
-        )
-        assert.True(
-            wait_condition(function() return #color_calls > 0 end, 2000),
-            'Storm did not send initial colors within 2s'
-        )
+        file = vim.fn.tempname() .. '.bs'
+        vim.fn.writefile(vim.fn.readfile('spec/test_data/small_source.bs'), file)
     end)
 
-    teardown(function()
-        if Lsp.is_running() then
-            vim.cmd.Storm('quit')
-            assert.True(wait_condition(function() return #lsp_exit_spy.calls > 0 end, 2000))
-        end
-        vim.api.nvim_buf_delete(bufnr, { force = true })
-        Buffer.apply_colors = orig_apply_colors
-        lsp_stdout_spy:revert()
-        lsp_exit_spy:revert()
-    end)
+    teardown(function() vim.fn.delete(file) end)
 
     before_each(function()
-        vim.api.nvim_set_current_buf(bufnr)
-        -- Tests run in random order and share the buffer: restore the file content
-        local original = vim.fn.readfile('spec/test_data/small_source.bs')
-        if not vim.deep_equal(original, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) then
-            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, original)
-            wait_and_check('restore content')
+        vim.cmd('silent! only')
+        vim.cmd.edit(file)
+        bufnr = vim.api.nvim_get_current_buf()
+        vim.cmd('let &undolevels = &undolevels')
+        StormTest.start()
+        vim.bo[bufnr].indentexpr = ''
+        assert.is_true(wait(function() return tokens(bufnr) ~= '' end), 'Storm colors the buffer')
+    end)
+
+    after_each(function()
+        StormTest.stop()
+        wait(function() return not Lsp.is_running() end)
+        vim.api.nvim_buf_delete(bufnr, { force = true })
+    end)
+
+    it(
+        'colors a buffer when it is opened, with standard token types',
+        function()
+            assert.are.equal(
+                '0:0-3 type, 0:4-17 function, 0:18-21 type, 0:22-25 variable, 0:27-30 type, 0:31-34 variable, '
+                    .. '1:4-10 keyword, 1:11-14 variable, 1:17-20 variable',
+                tokens(bufnr)
+            )
         end
-        vim.cmd('let &undolevels = &undolevels') -- undo break between tests
-    end)
+    )
 
-    it('Storm start sets extmarks for edit_id=0', function()
-        local initial_call = find_color_call(0)
-        assert.is_not_nil(initial_call, 'Storm must answer the open message with edit_id=0')
-        assert.are_equal(0, initial_call.start_ch, 'start_ch should be 0 for full-buffer coloring')
-        assert.True(#initial_call.colors > 0, 'Storm should send at least one color span')
-
-        -- After a restore, Storm sends an uncolored span first, the colors later
-        wait_condition(
-            function()
-                return #vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, {}) > 0
-            end,
-            3000
-        )
-        assert.True(
-            #vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, {}) > 0,
-            'no extmarks set after initial apply_colors'
-        )
-        assert.are.same({}, color_errors)
-    end)
-
-    it('single edit gets a color response with the next edit id', function()
-        local before = last_edit_id()
-        vim.api.nvim_buf_set_text(bufnr, 0, 0, 0, 0, { ' ' })
-        assert.are.equal(before + 1, last_edit_id())
-        wait_and_check('single edit')
-        assert.True(#vim.api.nvim_buf_get_extmarks(bufnr, vim.api.nvim_get_namespaces()['storm-mode'], 0, -1, {}) > 0)
-    end)
-
-    it('rapid successive edits are all answered and placed correctly', function()
-        local before = last_edit_id()
-        vim.api.nvim_buf_set_text(bufnr, 0, 0, 0, 1, { 'Z' })
-        vim.api.nvim_buf_set_text(bufnr, 1, 0, 1, 1, { 'Z' })
-        assert.are.equal(before + 2, last_edit_id())
-        assert.True(
-            wait_condition(
-                function() return find_color_call(before + 1) ~= nil and find_color_call(before + 2) ~= nil end,
-                3000
-            ),
-            'Storm did not respond to both edits within 3s'
-        )
-        wait_and_check('rapid edits')
-    end)
-
-    it('typing at the end of the buffer and undoing', function()
-        vim.cmd('normal! Goint x = 1;\027')
+    it('typing a comment at the start, and undoing', function()
+        vim.cmd('normal! ggO// a comment åäö 😀\027')
         vim.cmd('let &undolevels = &undolevels')
-        vim.cmd('normal! ofoo bar baz\027')
-        vim.cmd('let &undolevels = &undolevels')
-        wait_and_check('type at end')
+        assert_colors('typed')
         vim.cmd('normal! u')
-        wait_and_check('undo')
-        vim.cmd('normal! u')
-        wait_and_check('second undo')
+        assert_colors('undone')
     end)
 
-    it('redo after undo at the end of the buffer', function()
-        vim.cmd('normal! Goint x = 1;\027')
+    it('typing at the end of the buffer, undo and redo', function()
+        vim.cmd('normal! GoInt x = 1;\027')
         vim.cmd('let &undolevels = &undolevels')
-        wait_and_check('type at end')
+        assert_colors('typed')
         vim.cmd('normal! u')
-        wait_and_check('undo')
+        assert_colors('undone')
         vim.cmd('execute "normal! \\<C-r>"')
-        wait_and_check('redo')
+        assert_colors('redone')
     end)
 
     it('substitute across the buffer and undo', function()
         vim.cmd('%s/lhs/left/g')
         vim.cmd('let &undolevels = &undolevels')
-        wait_and_check('substitute')
+        assert_colors('substituted')
         vim.cmd('normal! u')
-        wait_and_check('undo substitute')
+        assert_colors('undone')
     end)
 
     it('deleting the whole buffer and undoing', function()
         vim.cmd('normal! ggdG')
-        wait_and_check('ggdG')
+        vim.cmd('let &undolevels = &undolevels')
+        assert.is_true(wait(function() return tokens(bufnr) == '' end), 'no colors left')
         vim.cmd('normal! u')
-        wait_and_check('undo ggdG')
+        assert_colors('undone')
     end)
 
-    it('deleting the last line and undoing', function()
-        vim.cmd('normal! Gdd')
-        wait_and_check('dd last line')
-        vim.cmd('normal! u')
-        wait_and_check('undo dd')
+    it('colors a buffer whose colors come after the token request gave up waiting', function()
+        StormTest.stop()
+        assert.is_true(wait(function() return not Lsp.is_running() end))
+        local Server = require('storm-mode.server')
+        local wait_ms = Server.color_wait_ms
+        Server.color_wait_ms = 0 -- e.g. a file that uses a package Storm loads first
+        finally(function() Server.color_wait_ms = wait_ms end)
+        StormTest.start()
+        assert.is_true(wait(function() return tokens(bufnr) ~= '' end), 'Storm colors the buffer')
     end)
 end)

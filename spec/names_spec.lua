@@ -1,10 +1,33 @@
 ---@diagnostic disable: undefined-global, undefined-field, duplicate-set-field, param-type-mismatch
--- Looking up names as a Basic Storm file sees them (`use` statements), without Storm
-local Complete = require('storm-mode.complete')
+-- Looking up names as a Basic Storm file sees them (`use` statements), with a
+-- stand-in for Storm
 local Names = require('storm-mode.names')
 
+---A stand-in for Storm: `names(query)` answers complete-name, `docs(name)`
+---answers documentation. Records what was asked.
+---@param names? fun(query: string): string[]
+---@param docs? fun(name: string): any[]
+---@return storm-mode.names.ask ask
+---@return string[] queries complete-name queries
+---@return string[] looked_up documentation queries
+local function storm(names, docs)
+    local queries, looked_up = {}, {}
+    local function ask(message)
+        local header, arg = tostring(message[1]), message[2]
+        if header == 'complete-name' then
+            table.insert(queries, arg)
+            return names and names(arg) or {}
+        elseif header == 'documentation' then
+            table.insert(looked_up, arg)
+            local found = docs and docs(arg) or {}
+            return { #found > 0 and found or vim.NIL }
+        end
+    end
+    return ask, queries, looked_up
+end
+
 describe('names', function()
-    local bufnr, orig_names, orig_doc
+    local bufnr
 
     before_each(function()
         bufnr = vim.api.nvim_create_buf(true, false)
@@ -15,13 +38,9 @@ describe('names', function()
             'use core:io;',
             'void f() { use(1); }',
         })
-        orig_names, orig_doc = Complete.names, Names.documentation
     end)
 
-    after_each(function()
-        Complete.names, Names.documentation = orig_names, orig_doc
-        vim.api.nvim_buf_delete(bufnr, { force = true })
-    end)
+    after_each(function() vim.api.nvim_buf_delete(bufnr, { force = true }) end)
 
     it(
         'reads the use statements as package prefixes',
@@ -35,49 +54,49 @@ describe('names', function()
         assert.is_true(Names.is_qualified('core.print(core.Str)'))
     end)
 
+    it("leaves out Storm's anonymous names (@ 0), which can't be typed, and sorts", function()
+        local ask = storm(function() return { 'core.Str.size()', '@ 0', 'core.Str', 'demo.@ 12', '@ 3(core.Int)' } end)
+        assert.are.same({ 'core.Str', 'core.Str.size()' }, Names.names('x', '/ctx', ask))
+    end)
+
     it('completes unqualified names in the used packages too, as they are written', function()
-        local queries = {}
-        Complete.names = function(query)
-            table.insert(queries, query)
-            return ({
-                Ur = { 'UrlandiaFunc' },
-                ['core.io.Ur'] = { 'core.io.Url', 'core.io.UrlError' },
-            })[query] or {}
-        end
-        assert.are.same({ 'Url', 'UrlError', 'UrlandiaFunc' }, Names.complete('Ur', bufnr))
+        local ask, queries = storm(
+            function(query)
+                return ({
+                    Ur = { 'UrlandiaFunc' },
+                    ['core.io.Ur'] = { 'core.io.Url', 'core.io.UrlError' },
+                })[query] or {}
+            end
+        )
+        assert.are.same({ 'Url', 'UrlError', 'UrlandiaFunc' }, Names.complete('Ur', Names.scope(bufnr), ask))
         assert.are.same({ 'Ur', 'core.io.Ur', 'names.util.Ur', 'lang.bs.Ur' }, queries)
     end)
 
     it('asks once for a qualified name', function()
-        local queries = {}
-        Complete.names = function(query)
-            table.insert(queries, query)
-            return { 'core.io.Url' }
-        end
-        assert.are.same({ 'core.io.Url' }, Names.complete('core.io.Ur', bufnr))
+        local ask, queries = storm(function() return { 'core.io.Url' } end)
+        assert.are.same({ 'core.io.Url' }, Names.complete('core.io.Ur', Names.scope(bufnr), ask))
         assert.are.same({ 'core.io.Ur' }, queries)
     end)
 
     it('finds functions that are only resolved with their parameters through completion', function()
-        local looked_up = {}
-        Names.documentation = function(name)
-            table.insert(looked_up, name)
-            if name == 'print(core.Str)' then return { { 'print', {}, {}, 'public', '', vim.NIL, {} } } end
-            return {}
-        end
-        Complete.names = function(query) return query == 'print' and { 'print(core.Str)', 'printAll(core.Str)' } or {} end
-        local docs = Names.docs('print', '/ctx')
+        local ask, _, looked_up = storm(
+            function(query) return query == 'print' and { 'print(core.Str)', 'printAll(core.Str)' } or {} end,
+            function(name)
+                if name == 'print(core.Str)' then return { { 'print', {}, {}, 'public', '', vim.NIL, {} } } end
+                return {}
+            end
+        )
+        local docs = Names.docs('print', { context = '/ctx', prefixes = {} }, ask)
         assert.are.equal(1, #docs)
         assert.are.same({ 'print', 'print(core.Str)' }, looked_up, 'only exact matches, not printAll')
     end)
 
     it('merges the documentation found with each used package', function()
-        Names.documentation = function(name)
+        local ask = storm(nil, function(name)
             if name == 'Url' or name == 'core.io.Url' then return { { name, {}, {}, 'public', '', vim.NIL, {} } } end
             return {}
-        end
-        Complete.names = function() return {} end
-        local docs = Names.docs('Url', '/ctx', Names.use_prefixes(bufnr))
+        end)
+        local docs = Names.docs('Url', { context = '/ctx', prefixes = Names.use_prefixes(bufnr) }, ask)
         assert.are.same({ 'Url', 'core.io.Url' }, vim.tbl_map(function(d) return d[1] end, docs))
     end)
 
@@ -89,30 +108,33 @@ describe('names', function()
     end)
 
     it('asks Storm for core:io:U as core.io.U and answers as typed', function()
-        local queries = {}
-        Complete.names = function(query)
-            table.insert(queries, query)
-            return ({
-                ['core.io.U'] = { 'core.io.Url', 'core.io.UrlError' },
-                ['core.io.Url.pa'] = { 'core.io.Url.parent(core.io.Url)' },
-            })[query] or {}
-        end
-        assert.are.same({ 'core:io:Url', 'core:io:UrlError' }, Names.complete('core:io:U', bufnr))
-        assert.are.same({ 'core:io:Url.parent(core.io.Url)' }, Names.complete('core:io:Url.pa', bufnr))
+        local ask, queries = storm(
+            function(query)
+                return ({
+                    ['core.io.U'] = { 'core.io.Url', 'core.io.UrlError' },
+                    ['core.io.Url.pa'] = { 'core.io.Url.parent(core.io.Url)' },
+                })[query] or {}
+            end
+        )
+        assert.are.same({ 'core:io:Url', 'core:io:UrlError' }, Names.complete('core:io:U', Names.scope(bufnr), ask))
+        assert.are.same(
+            { 'core:io:Url.parent(core.io.Url)' },
+            Names.complete('core:io:Url.pa', Names.scope(bufnr), ask)
+        )
         assert.are.same({ 'core.io.U', 'core.io.Url.pa' }, queries)
     end)
 
     it('offers the members every object has when nothing else matches x.y', function()
-        Complete.names = function(query)
+        local ask = storm(function(query)
             if query ~= 'core.Object.to' then return {} end
             return {
                 'core.Object.__init(core.Object)',
                 'core.Object.toS(core.Object)',
                 'core.Object.toS(core.Object, core.StrBuf)',
             }
-        end
-        assert.are.same({ 'u.toS()', 'u.toS(core.StrBuf)' }, Names.complete('u.to', bufnr))
-        assert.are.same({}, Names.complete('to', bufnr), 'only after a dot')
+        end)
+        assert.are.same({ 'u.toS()', 'u.toS(core.StrBuf)' }, Names.complete('u.to', Names.scope(bufnr), ask))
+        assert.are.same({}, Names.complete('to', Names.scope(bufnr), ask), 'only after a dot')
     end)
 
     it("reads the REPL's use commands", function()

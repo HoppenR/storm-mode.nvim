@@ -21,7 +21,7 @@ dev = "git+https://github.com/HoppenR/storm-mode.nvim.git"
 
 [build]
 type = "builtin"
-copy_directories = ["plugin", "doc"]
+copy_directories = ["plugin", "lsp", "ftplugin", "doc"]
 
 [test]
 type = "busted-nlua"

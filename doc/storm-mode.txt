@@ -1,297 +1,176 @@
 ==============================================================================
 Introduction                                                   *storm-mode.nvim*
 
-storm-mode.nvim uses the language server in the Storm compiler for syntax
-highlighting, indentation, completion, documentation and errors in all of
-Storm's languages, and to evaluate, run and reload code in a running Storm.
+storm-mode.nvim runs the language server in the Storm compiler as a |vim.lsp|
+client, for all of Storm's languages: colors, indentation, completion,
+documentation, definitions, signatures and errors, plus evaluating, running
+and reloading code in Storm.
 
 Getting started:
-  1. Install Storm: https://storm-lang.org/Downloads/index.html, or the
-     `storm-lang` package of your distribution (0.7.0 or newer).
-  2. If Storm isn't in `/usr/bin/storm` and `/usr/lib/storm/`, tell
-     storm-mode where it is, see |storm-mode.config|.
-  3. Run `:checkhealth storm-mode`.
-  4. Open a Storm file and run `:Storm start`, see |storm-mode.commands|.
+  1. Install Storm 0.7.0 or newer: https://storm-lang.org/Downloads/index.html
+  2. If it isn't in `/usr/bin/storm` and `/usr/lib/storm/`, see
+     |storm-mode.config|.
+  3. Add `vim.lsp.enable('storm')` to your init.lua, see |storm-mode.start|.
+  4. Optionally, keymaps and automatic completion: |storm-mode.mappings|.
+  5. Run `:checkhealth storm-mode`.
 
 Requires Neovim 0.12 or newer.
 
 
 ==============================================================================
-Setup configuration                                          *storm-mode.config*
+Settings                                                     *storm-mode.config*
 
->lua
-    require('storm-mode').setup({
-        compiler = '/home/user1/storm/storm',
-        root = '/home/user1/storm/root/',
+Storm's settings are `settings.storm` in its |vim.lsp.config()|, read when
+Storm starts (`:lsp restart storm`): >lua
+    vim.lsp.config('storm', {
+        settings = {
+            storm = {
+                compiler = '/home/user1/storm/storm',
+                root = '/home/user1/storm/root/',
+            },
+        },
     })
-    -- Or with lazy.nvim:
-    return { 'HoppenR/storm-mode.nvim', opts = { compiler = '...' } }
 <
-storm-mode.setup({opts})                                    *storm-mode.setup()*
-    `compiler`, `root` and `include` take effect the next time Storm starts
-    (`:Storm restart`), `indent_width` when storm-mode starts in a buffer,
-    the others right away. Calling it again changes only the options given.
+  compiler  The Storm binary. Default `/usr/bin/storm` (Nix package: the
+            flake's Storm).
+  root      Storm's root directory. Default `/usr/lib/storm/` (Nix: the
+            flake's).
+  include   Packages for every Storm, a list of `{ path = ..., package = ... }`
+            (absolute paths). Default `{}`.
 
-    Options: ~
-      • {compiler?} (string)  The Storm binary. Defaults to `/usr/bin/storm`
-                              (in the Nix package: the flake's Storm).
-      • {root?} (string)      Storm's root directory. Defaults to
-                              `/usr/lib/storm/` (Nix: the flake's).
-      • {include?} (table)    Packages outside the root, a list of
-                              `{ path = ..., package = ... }`, see
-                              |storm-mode.packages|. Replaces the previous
-                              list. Defaults to `{}`.
-      • {diagnostics?} (boolean)
-                              Check for syntax errors while editing, see
-                              |storm-mode.errors|. Defaults to `true`.
-      • {indent_width?} (integer|false)
-                              'tabstop' and 'shiftwidth' in storm-mode
-                              buffers (|FileType| autocommands can override
-                              them; `false` leaves them alone). Defaults to 4.
-      • {autocomplete_min_chars?} (integer)
-                              Characters of a name typed before Storm names
-                              are completed, see |storm-mode.completion|.
-                              Defaults to 1.
-      • {highlights?} (table) Highlight groups for Storm's colors, see
-                              |storm-mode.defaults.highlights|.
+Everything else is Neovim's: |vim.lsp.config()|, |vim.diagnostic.config()|,
+`@lsp.type.*` highlights and ftplugins.
 
-                                                *storm-mode.defaults.highlights*
-    highlights: ~
-      comment    `Comment`        keyword    `Keyword`
-      delimiter  `Delimiter`      fn-name    `Function`
-      string     `String`         var-name   `Identifier`
-      constant   `Constant`       type-name  `Type`
 
+==============================================================================
+Starting Storm                                                *storm-mode.start*
+
+Storm runs as the vim.lsp client `storm`, for each project (see
+|storm-mode.packages|) and one for files outside a project: >lua
+    vim.lsp.enable('storm')
+<
+  :lsp enable storm     Start Storm.
+  :lsp stop storm       Stop it.
+  :lsp restart storm    Restart it; it reads code from disk when it starts.
+  :checkhealth vim.lsp  The client and its log.
+
+`:Storm` commands don't start Storm.
+                                                          *storm-mode.filetypes*
+  basicstorm  `.bs` files.
+  stormbnf    `.bnf` files (Storm's grammars).
+
+Their ftplugins set `//` comments (and `/* */` in Basic Storm), and indent
+with tabs shown 4 wide (change it in `after/ftplugin/basicstorm.lua`). When
+Storm attaches, it sets 'indentexpr' if it's empty, and resets it on detach.
 
 ==============================================================================
 Commands                                                   *storm-mode.commands*
 
-`:Storm {command} {args}`
+`:Storm {command} {args}`, in a buffer attached to Storm (or the REPL buffer).
+Output is echoed (see |:messages|).
 
-Commands that act on the current buffer (`doc`, `eval`, `run`, `reload`,
-`errors`, `close`, `debug`) need it to be in storm-mode. Output from Storm is
-echoed (see |:messages|); status is shown with |vim.notify()|.
-
- start         Start storm-mode for the current buffer, and Storm if it isn't
-               running.
- close         Stop storm-mode for the current buffer.
- quit          Stop Storm, and storm-mode in all buffers.
-
- restart       Restart Storm; storm-mode buffers are opened again. This also
-               happens when Storm exited and storm-mode needs it.
- restart!      Write modified buffers first (Storm reads code from disk when
-               it starts).
-
- global [enable|disable|toggle]
-               Use storm-mode for every buffer, now and later, whose file
-               extension Storm supports (`enable`, the default). `disable`
-               stops it for new buffers. To always use it, add to your
-               init.lua: >lua
-               require('storm-mode.commands')
-               vim.cmd.Storm('global')
-<
- doc {name?}   Documentation for {name}, or the name under the cursor, in a
-               split, see |storm-mode.documentation|. <Tab> completes names.
-
- eval {expr?}  Evaluate {expr} in Storm's Basic Storm REPL, with names from
-               the current file's package. Without {expr}, prompt for one.
-               The result is echoed, and added to the REPL buffer if there is
-               one (then not echoed while that buffer is shown).
-
+ doc {name?}   Documentation for {name} or the name under the cursor, in a
+               split. <Tab> completes names.
+ eval {expr?}  Evaluate {expr}, a range (the selection for `:'<,'>`), or a
+               prompted expression in Storm's Basic Storm REPL, with names
+               from the file's package.
  repl          Open the REPL buffer, see |storm-mode.repl|.
- repl reset    Start over with a new REPL and clear the buffer.
- repl list     Show the REPLs the running Storm offers (one per language
-               that has one; `bs` in a standard Storm). storm-mode uses `bs`.
-
- run           Run all public functions without parameters in the current
-               file; results and output are echoed as they arrive.
- run cursor    Run the function closest to the cursor.
-               Storm runs the code it has loaded (see `reload`), and the file
-               must be in a package (see |storm-mode.packages|). Errors found
-               while compiling become diagnostics, see |storm-mode.errors|.
-
- reload        Reload the current file in Storm, with the buffer's content.
+ repl reset    Start a new REPL.
+ repl list     The REPLs Storm offers.
+ run           Run the file's public functions without parameters.
+ run cursor    Run the function at the cursor.
+ reload        Reload the file, with the buffer's text.
  reload package
-               Reload all files in the current file's directory (modified
-               buffers there are written first).
+               Reload the file's directory (writes its modified buffers).
  reload {file} ...
-               Reload the given files (`%` is the current one).
+               Reload the files (`%` is the current one).
+ debug {type}  `tree` (syntax tree), `content` (Storm's text) or `error` (the
+               first syntax error) of the buffer.
 
- errors        Check the current buffer for syntax errors, then put all of
-               Storm's errors in the |quickfix| list and open it. With no
-               errors left, the list is emptied and closed.
-
- debug {type}  Ask Storm for debug information; the answer is echoed.
-                 tree      The syntax tree of the current buffer.
-                 error     The first syntax error in the current buffer.
-                 content   The buffer content as Storm has it.
-                 recolor   Color the buffer again.
-                 uncolor   Remove all colors from the buffer.
-                 reopen    Send the buffer to Storm again, if it got out of
-                           sync.
+Storm runs the code it has loaded (see `reload`), from files in a package.
 
 
 ==============================================================================
 Features                                                   *storm-mode.features*
 
-Errors                                                       *storm-mode.errors*
-    Errors are |vim.diagnostic|s (see |vim.diagnostic.config()|; `]d` and `[d`
-    jump between them).
-      • Syntax errors: storm-mode buffers are checked when opened, after
-        leaving insert mode and after changes in normal mode. Storm reports
-        the first syntax error of a file. Off with the `diagnostics` option.
-      • Other errors (e.g. type errors) are found when Storm compiles code,
-        which it does lazily: by `:Storm run` and `:Storm reload`. These also
-        appear in files that aren't open.
-    Only `:Storm errors` fills the |quickfix| list.
+                                                             *storm-mode.errors*
+Errors      |vim.diagnostic|s: the first syntax error after every change, and
+            type errors found by `:Storm run` and `:Storm reload` (also in
+            files that aren't open). Storm's other errors are notifications;
+            its other messages go to the LSP log.
+                                                             *storm-mode.colors*
+Colors      Semantic tokens (|lsp-semantic-highlight|) of the standard types,
+            highlighted with the `@lsp.type.*` groups.
+                                                        *storm-mode.indentation*
+Indentation 'indentexpr' asks Storm.
+                                                         *storm-mode.completion*
+Completion  |i_CTRL-X_CTRL-O|, or with `autotrigger` on typing (see
+            |storm-mode.mappings|). Names in `core`, the file's package and the
+            packages it `use`s; Basic Storm's notation in .bs files
+            (`core:io:Url`). Functions complete with `()` when Storm lists
+            their parameters. Storm doesn't know local variables or the
+            members of a variable.
+                                                      *storm-mode.documentation*
+Documentation
+            |K|, or `:Storm doc` in a split where types, members and source
+            positions are links: <CR> follows one, <C-o> and <C-i> go back
+            and forward, q closes.
+                                                         *storm-mode.definition*
+Definition  |CTRL-]| and |vim.lsp.buf.definition()|. Storm's C++ definitions
+            can't be opened: a message names the header.
+                                                          *storm-mode.signature*
+Signatures  |i_CTRL-S|.
+                                                               *storm-mode.repl*
+REPL        `:Storm repl`: type an expression and press <CR>; <Up> and <Down>
+            recall inputs. It uses the Storm and package of the buffer it was
+            opened from. Variables and `use` stay until `:Storm repl reset`.
 
-Indentation                                             *storm-mode.indentation*
-    'indentexpr' asks Storm, so |=|, |o|, |O| and the keys in 'indentkeys'
-    (e.g. `}` at the start of a line) indent as Storm says. Storm answers in
-    levels of 'shiftwidth', or with a column to align to.
+                                                           *storm-mode.packages*
+Projects    Storm finds names only in packages: those under its root,
+            `include`, and projects. A project is the nearest directory with a
+            `.storm` file, or else the git repository. Its package is named
+            after the directory (`my-app` is `my_app`) or the first line of
+            `.storm`, and must not clash with Storm's (`core`, `lang`, ...).
 
-Completion                                               *storm-mode.completion*
-    |i_CTRL-N| and |i_CTRL-P| complete Storm names in storm-mode buffers, and
-    so does 'autocomplete' if you have it on. Names are packages, types and
-    functions, looked up in `core`, the current file's package and the
-    packages the file `use`s (`use core:io;` completes `Ur` to `Url`).
-    Overloads are shown once, their signatures in the info window. Storm
-    doesn't complete local variables.
+                                                        *storm-mode.limitations*
+Storm doesn't say which command its output belongs to: a command gets the
+output until its reply. Code that runs (`:Storm run`, `:Storm eval`, the
+REPL) runs in the background, so its output can be shown with another command
+used meanwhile (also the syntax check after an edit).
 
-    Completion starts once `autocomplete_min_chars` characters of the name
-    are typed. Storm loads a package the first time it's used, which can take
-    a moment (e.g. `ui`).
-
-    Basic Storm's notation works in .bs files: `core:io:U` completes to
-    `core:io:Url`. Storm can't tell the type of a variable, so after `x.`
-    only the members every object has are offered (`x.toS`).
-
-    Accepting a function with |complete_CTRL-Y| adds `()`, with the cursor
-    inside if it takes parameters.
-
-    storm-mode adds its source first to the buffer's 'complete' (your other
-    sources stay); `:Storm close` removes it again.
-
-Project packages                                           *storm-mode.packages*
-    Storm knows the packages under its root and those given with `include`.
-    Other files are opened in a dummy package: their names don't complete or
-    resolve, files can't see each other, and `:Storm run` can't find their
-    functions. To work on a project, make its directory a package, e.g. with
-    'exrc' and a `.nvim.lua` in the project (Neovim asks once to |:trust| it):
->lua
-    local dir = vim.fs.dirname(debug.getinfo(1, 'S').source:sub(2))
-    require('storm-mode').setup({
-        include = { { path = dir, package = 'myproject' } },
-    })
-<
-    The path must be absolute. Subdirectories become subpackages (`util/` is
-    `myproject.util`). The name must not clash with a package in the root
-    (`core`, `lang`, ...). Use `:Storm restart` if Storm is already running.
-
-Documentation                                         *storm-mode.documentation*
-    `K` shows the documentation for the name under the cursor in a floating
-    window (unless you mapped `K`); press `K` again to move into it.
-    `:Storm doc` shows it in a split. Names are found like completion finds
-    them; local variables and members through a variable (`x.toS`) can't be.
-
-    Types, members and source positions are links. In a documentation window:
-      <CR>      Follow the link under the cursor.
-      <C-o>     Go back.
-      <C-i>     Go forward.
-      q         Close the window.
-
-Go to definition                                         *storm-mode.definition*
-    `gd` jumps to the definition of the name under the cursor (unless you
-    mapped `gd`); with overloads, you choose one. For names Storm doesn't
-    know, like local variables, it is Vim's |gd|. Definitions in Storm's own
-    C++ code can't be opened: a message names the header.
-
-    'tagfunc' is set too, so |CTRL-]|, |:tag|, |:tselect| and |CTRL-T| work.
-
-Signature help                                            *storm-mode.signature*
-    |i_CTRL-S| shows the signatures of the function being called in a floating
-    window, with the current parameter highlighted
-    (`LspSignatureActiveParameter`). The highlight follows the arguments as
-    you type; the window closes when the cursor leaves the call or insert
-    mode. This replaces Neovim's default i_CTRL-S in storm-mode buffers, but
-    not a mapping of yours.
-
-REPL                                                           *storm-mode.repl*
-    `:Storm repl` opens a buffer for Storm's Basic Storm REPL. Type an
-    expression and press <CR>; output and the result (`=> ...`) appear above
-    the prompt. <Up> and <Down> recall earlier inputs. Names complete and are
-    looked up in the package of the buffer `:Storm repl` was used from.
-
-    Storm has one REPL per process: variables (`Int x = 3`) and `use`
-    statements stay until it's reset, and are shared with `:Storm eval`. The
-    REPL's own commands work too (`variables`, `del x`, `help name`).
-
-    The buffer belongs to the running Storm: it says when Storm stops, and is
-    cleared when the next Storm starts.
-
-Events                                                       *storm-mode.events*
-    storm-mode runs |User| autocommands:
-      StormStarted  A Storm process has started and the storm-mode buffers
-                    are opened in it.
-      StormStopped  Storm has exited. The event data has `code`, `signal`
-                    and `expected` (whether it was asked to quit).
-
-                                                          *storm-mode.status()*
-    `require('storm-mode').status()` returns `'running'` or `'stopped'`, for a
-    statusline. It changes only with these events: >lua
-    vim.api.nvim_create_autocmd('User', {
-        pattern = { 'StormStarted', 'StormStopped' },
-        command = 'redrawstatus',
-    })
-<
-
-Limitations                                             *storm-mode.limitations*
-    Storm doesn't say which command the text it prints belongs to. storm-mode
-    gives a command what Storm prints until its reply, which is exact because
-    Storm handles one message at a time. Code that runs (`:Storm run`,
-    `:Storm eval`, the REPL) runs in the background in Storm, though: when
-    another command is used while it still runs, its output can be shown
-    with the other command, and errors it reports can be missing from the
-    diagnostics until it runs again. The Emacs plugin doesn't tie output to
-    commands: it shows all of it in one buffer.
 
 ==============================================================================
-Mappings                                                   *storm-mode.mappings*
+Keymaps                                                    *storm-mode.mappings*
 
-storm-mode maps `K`, `gd` and |i_CTRL-S| in its buffers, unless you have
-mapped them. These <Plug> mappings are available for your own keymaps:
-
-  <Plug>(storm-doc-hover)       Documentation in a floating window (`K`).
-  <Plug>(storm-doc)             Documentation in a split.
-  <Plug>(storm-definition)      Go to the definition (`gd`).
-  <Plug>(storm-signature)       Insert mode: signatures (|i_CTRL-S|).
-  <Plug>(storm-repl)            `:Storm repl`
-  <Plug>(storm-eval)            Normal mode: prompt for an expression.
-                                Visual mode: evaluate the selection.
-  <Plug>(storm-run-cursor)      `:Storm run cursor`
-  <Plug>(storm-run-all)         `:Storm run`
-  <Plug>(storm-reload)          `:Storm reload`
-  <Plug>(storm-reload-package)  `:Storm reload package`
-  <Plug>(storm-errors)          `:Storm errors`
-  <Plug>(storm-start)           `:Storm start`
-  <Plug>(storm-close)           `:Storm close`
-  <Plug>(storm-restart)         `:Storm restart`
-  <Plug>(storm-quit)            `:Storm quit`
-  <Plug>(storm-global-toggle)   `:Storm global toggle`
-  <Plug>(storm-debug-content)   `:Storm debug content`
-  <Plug>(storm-debug-error)     `:Storm debug error`
-  <Plug>(storm-debug-recolor)   `:Storm debug recolor`
-  <Plug>(storm-debug-reopen)    `:Storm debug reopen`
-  <Plug>(storm-debug-tree)      `:Storm debug tree`
-  <Plug>(storm-debug-uncolor)   `:Storm debug uncolor`
-
-storm-mode sets 'filetype' to `storm`, so keymaps can go in a |FileType|
-autocommand: >lua
-    vim.api.nvim_create_autocmd('FileType', {
-        pattern = 'storm',
-        callback = function(args)
-            local opts = { buffer = args.buf }
-            vim.keymap.set('n', '<localleader>r', '<Plug>(storm-run-cursor)', opts)
+storm-mode maps no keys; Neovim's LSP keys work (|lsp-defaults|). Set your own
+when Storm attaches (|LspAttach|): >lua
+    vim.api.nvim_create_autocmd('LspAttach', {
+        callback = function(ev)
+            local client = vim.lsp.get_client_by_id(ev.data.client_id)
+            if not client or client.name ~= 'storm' then return end
+            vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
+            local function map(mode, lhs, cmd)
+                local rhs = (mode == 'x' and ':' or '<Cmd>') .. 'Storm ' .. cmd .. '<CR>'
+                vim.keymap.set(mode, lhs, rhs, { buffer = ev.buf, desc = 'Storm: ' .. cmd })
+            end
+            map('n', '<localleader>r', 'run cursor')
+            map('n', '<localleader>l', 'reload')
+            map('x', '<localleader>e', 'eval')
+        end,
+    })
+<
+To remove them when Storm stops (else the commands say it isn't running): >lua
+    vim.api.nvim_create_autocmd('LspDetach', {
+        callback = function(ev)
+            local client = vim.lsp.get_client_by_id(ev.data.client_id)
+            if not client or client.name ~= 'storm' then return end
+            for _, mode in ipairs({ 'n', 'x' }) do
+                for _, m in ipairs(vim.api.nvim_buf_get_keymap(ev.buf, mode)) do
+                    if (m.desc or ''):find('^Storm: ') then
+                        vim.keymap.del(mode, m.lhs, { buffer = ev.buf })
+                    end
+                end
+            end
         end,
     })
 <

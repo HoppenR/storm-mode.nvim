@@ -1,12 +1,17 @@
--- Looking up names as a file sees them: Storm doesn't know a file's `use`
--- statements, so unqualified names are also tried in each used package
+-- Looking up names as a file sees them: Storm doesn't know `use` statements, so
+-- unqualified names are also tried in each used package
 local M = {}
 
-local Lsp = require('storm-mode.lsp')
 local sym = require('storm-mode.protocol').sym
 
----Milliseconds to wait for documentation
-local DOC_TIMEOUT_MS = 3000
+---Sends a message to Storm and returns its reply (without the header), or nil
+---and an error (see `ask` in server.lua)
+---@alias storm-mode.names.ask fun(message: storm-mode.sexp.list): any[]?, string?
+
+---Where a name is looked up: the package directory, and the packages used
+---@class storm-mode.names.scope
+---@field context string see Complete.context
+---@field prefixes string[] see M.use_prefixes
 
 ---Whether a buffer uses Basic Storm's `core:io:Url` notation
 ---@param bufnr integer
@@ -50,23 +55,42 @@ function M.is_qualified(name) return name:match('^[^(]*'):find('.', 1, true) ~= 
 ---@return string
 local function without_this(signature) return (signature:gsub('%(([^,()]*),?%s*', '(', 1)) end
 
+---The names in Storm's reply to `complete-name`, sorted
+---@param reply any[]?
+---@return string[]
+function M.filter_names(reply)
+    local names = {}
+    for _, name in ipairs(reply or {}) do
+        -- NOTE(workaround): Storm also lists anonymous names (`@ 0`, e.g. grammar
+        -- productions without a name), which can't be typed
+        if type(name) == 'string' and not name:match('^[^(]*'):find('@ %d') then table.insert(names, name) end
+    end
+    table.sort(names)
+    return names
+end
+
+---Names that Storm suggests for `query` (in Storm's notation)
+---@param query string
+---@param context string the package directory, see Complete.context
+---@param ask storm-mode.names.ask
+---@return string[]
+function M.names(query, context, ask) return M.filter_names(ask({ sym 'complete-name', query, context })) end
+
 ---Completions for `query`, also in each used package. If nothing matches
 ---`x.y`, the members every object has.
 ---@param query string
----@param bufnr integer
----@param timeout_ms? integer
+---@param scope storm-mode.names.scope
+---@param ask storm-mode.names.ask
 ---@return string[]
-local function lookup(query, bufnr, timeout_ms)
-    local Complete = require('storm-mode.complete')
-    local context = Complete.context(bufnr)
-    local names = Complete.names(query, context, timeout_ms)
-    local seen = {}
+local function lookup(query, scope, ask)
+    local context = scope.context
+    local names, seen = M.names(query, context, ask), {}
     for _, name in ipairs(names) do
         seen[name] = true
     end
     if query ~= '' and not M.is_qualified(query) then
-        for _, prefix in ipairs(M.use_prefixes(bufnr)) do
-            for _, name in ipairs(Complete.names(prefix .. query, context, timeout_ms)) do
+        for _, prefix in ipairs(scope.prefixes) do
+            for _, name in ipairs(M.names(prefix .. query, context, ask)) do
                 local short = vim.startswith(name, prefix) and name:sub(#prefix + 1) or name
                 if not seen[short] then
                     seen[short] = true
@@ -77,7 +101,7 @@ local function lookup(query, bufnr, timeout_ms)
     end
     local object, member = query:match('^(.+)%.([%w_]*)$')
     if #names == 0 and object then
-        for _, name in ipairs(Complete.names('core.Object.' .. member, context, timeout_ms)) do
+        for _, name in ipairs(M.names('core.Object.' .. member, context, ask)) do
             local rest = name:match('^core%.Object%.(.*)$')
             if rest and rest:match('^[%a_]') and not rest:match('^__') then
                 table.insert(names, object .. '.' .. without_this(rest))
@@ -88,13 +112,13 @@ local function lookup(query, bufnr, timeout_ms)
     return names
 end
 
----Completions for `query` as typed, in the buffer's notation
+---Completions for `query` as typed, in its notation
 ---@param query string
----@param bufnr integer
----@param timeout_ms? integer
+---@param scope storm-mode.names.scope
+---@param ask storm-mode.names.ask
 ---@return string[]
-function M.complete(query, bufnr, timeout_ms)
-    if not query:find(':', 1, true) then return lookup(query, bufnr, timeout_ms) end
+function M.complete(query, scope, ask)
+    if not query:find(':', 1, true) then return lookup(query, scope, ask) end
     local separators = {}
     for sep in query:gmatch('[:.]') do
         table.insert(separators, sep)
@@ -107,17 +131,18 @@ function M.complete(query, bufnr, timeout_ms)
             return separators[i] or '.'
         end)
         return head .. params
-    end, lookup(M.to_storm(query), bufnr, timeout_ms))
+    end, lookup(M.to_storm(query), scope, ask))
 end
 
 ---Storm's documentation for exactly `name`: one entry per match (overloads),
 ---`(name params notes visibility body pos refs)`
 ---@param name string
 ---@param context string
+---@param ask storm-mode.names.ask
 ---@return any[]? docs nil on error
 ---@return string? err
-function M.documentation(name, context)
-    local reply, err = Lsp.request_sync({ sym 'documentation', name, context }, DOC_TIMEOUT_MS)
+function M.documentation(name, context, ask)
+    local reply, err = ask({ sym 'documentation', name, context })
     if reply == nil then return nil, err end
     local docs = reply[1]
     if type(docs) ~= 'table' then
@@ -139,14 +164,15 @@ end
 
 ---Documentation for a name as written in a file, also looked up in `prefixes`
 ---@param name string
----@param context string
----@param prefixes? string[]
+---@param scope storm-mode.names.scope
+---@param ask storm-mode.names.ask
 ---@return any[]? docs nil on error
 ---@return string? err
-function M.docs(name, context, prefixes)
+function M.docs(name, scope, ask)
+    local context = scope.context
     local candidates = { name }
     if not M.is_qualified(name) then
-        for _, prefix in ipairs(prefixes or {}) do
+        for _, prefix in ipairs(scope.prefixes) do
             table.insert(candidates, prefix .. name)
         end
     end
@@ -161,15 +187,16 @@ function M.docs(name, context, prefixes)
         end
     end
     for i, candidate in ipairs(candidates) do
-        local docs, err = M.documentation(candidate, context)
+        local docs, err = M.documentation(candidate, context, ask)
         if docs == nil then
             if i == 1 then return nil, err end
             docs = {}
         end
         if #docs == 0 and not candidate:find('(', 1, true) then
-            for _, full in ipairs(require('storm-mode.complete').names(candidate, context)) do
+            -- Functions are found with their parameters: through completion
+            for _, full in ipairs(M.names(candidate, context, ask)) do
                 if full:match('^[^(]*') == candidate and full ~= candidate then
-                    add(M.documentation(full, context) or {})
+                    add(M.documentation(full, context, ask) or {})
                 end
             end
         end
@@ -178,12 +205,17 @@ function M.docs(name, context, prefixes)
     return result
 end
 
+---@param bufnr integer
+---@return storm-mode.names.scope
+function M.scope(bufnr)
+    return { context = require('storm-mode.complete').context(bufnr), prefixes = M.use_prefixes(bufnr) }
+end
+
 ---M.docs for a name in a buffer; {} on error
 ---@param name string
 ---@param bufnr integer
+---@param ask storm-mode.names.ask
 ---@return any[]
-function M.lookup(name, bufnr)
-    return M.docs(name, require('storm-mode.complete').context(bufnr), M.use_prefixes(bufnr)) or {}
-end
+function M.lookup(name, bufnr, ask) return M.docs(name, M.scope(bufnr), ask) or {} end
 
 return M

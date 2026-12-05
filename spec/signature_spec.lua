@@ -1,5 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch
--- Signature help (i_CTRL-S)
+-- Signature help (textDocument/signatureHelp, i_CTRL-S)
 local Lsp = require('storm-mode.lsp')
 local Signature = require('storm-mode.signature')
 
@@ -29,7 +29,7 @@ describe('signature help', function()
         end)
     end)
 
-    it('shows each overload with the active parameter, without this', function()
+    it('gives each overload that is a function, with its parameters, without this', function()
         local returns = { { '->', 'core.Int' } } -- functions have a return type note
         local docs = {
             { 'clamp', { { 'v', 'core.Int' }, { 'min', 'core.Int' }, { 'max', 'core.Int' } }, returns },
@@ -37,90 +37,81 @@ describe('signature help', function()
             { 'greet', vim.NIL, { { '->', 'void' } } }, -- no parameters
             { 'core.Str', vim.NIL, { { 'extends', 'core.Object' } } }, -- a type
         }
-        local lines, ranges = Signature.render(docs, 2)
-        assert.are.same({ 'clamp(core.Int v, core.Int min, core.Int max)', 'toS(core.StrBuf buf)', 'greet()' }, lines)
-        assert.are.same({ { 0, 18, 30 } }, ranges)
-        assert.are.equal('core.Int min', lines[1]:sub(19, 30))
+        local signatures = Signature.signatures(docs)
+        assert.are.same(
+            { 'clamp(core.Int v, core.Int min, core.Int max)', 'toS(core.StrBuf buf)', 'greet()' },
+            vim.tbl_map(function(s) return s.label end, signatures)
+        )
+        local min = signatures[1].parameters[2].label -- byte offsets in the label
+        assert.are.equal('core.Int min', signatures[1].label:sub(min[1] + 1, min[2]))
+        assert.are.same({}, signatures[3].parameters)
+    end)
+
+    it('makes the first overload with enough parameters active', function()
+        local returns = { { '->', 'void' } }
+        local docs = {
+            { 'f', { { 'a', 'core.Int' } }, returns },
+            { 'f', { { 'a', 'core.Int' }, { 'b', 'core.Int' } }, returns },
+        }
+        local help = Signature.help('f(1, ', function() return docs end)
+        assert.are.same({ 1, 1 }, { help.activeSignature, help.activeParameter })
+        assert.is_nil(Signature.help('x = 1', function() return docs end), 'not in a call')
     end)
 
     describe('with Storm', function()
         local main
 
         setup(function()
-            require('storm-mode').setup({ include = { { path = 'spec/test_data/names', package = 'names' } } })
+            StormTest.settings({ include = { { path = 'spec/test_data/names', package = 'names' } } })
             vim.cmd.edit('spec/test_data/names/main.bs')
             main = vim.api.nvim_get_current_buf()
-            vim.cmd.Storm('start')
+            StormTest.start()
         end)
 
         teardown(function()
-            vim.cmd.Storm('quit')
+            StormTest.stop()
             wait(function() return not Lsp.is_running() end)
             vim.api.nvim_buf_delete(main, { force = true })
-            require('storm-mode').setup({ include = {} })
+            StormTest.settings({ include = {} })
         end)
 
-        it('shows the signatures of a function from a used package in a float', function()
-            -- 7: "\tprint(shout(u.toS));", the cursor just inside shout(
-            vim.api.nvim_win_set_cursor(0, { 7, 13 })
-            Signature.show()
-            local float
-            for _, win in ipairs(vim.api.nvim_list_wins()) do
-                if vim.api.nvim_win_get_config(win).relative ~= '' then float = win end
-            end
-            assert.is_not_nil(float, 'a floating window')
-            local buf = vim.api.nvim_win_get_buf(float)
-            assert.are.same({ 'shout(core.Str text)' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
-            local marks = vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })
-            assert.are.equal('LspSignatureActiveParameter', marks[1][4].hl_group)
-            vim.api.nvim_win_close(float, true)
-        end)
+        ---Signature help with the cursor on column `col` of line `row` (1-based)
+        local function help(row, col) return StormTest.request(main, 'textDocument/signatureHelp', row - 1, col) end
 
-        ---The highlighted text in each overload of the float
-        local function highlighted()
-            local buf = vim.api.nvim_win_get_buf(Signature._win())
-            local ns = vim.api.nvim_get_namespaces()['storm-mode.signature']
-            return vim.tbl_map(function(mark)
-                local line = vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1]
-                return line:sub(mark[3] + 1, mark[4].end_col)
-            end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+        ---The active parameter's text in the active signature
+        local function active(result)
+            local signature = result.signatures[result.activeSignature + 1]
+            local range = signature.parameters[result.activeParameter + 1].label
+            return signature.label:sub(range[1] + 1, range[2])
         end
 
-        it('follows the argument being typed, and closes when the cursor leaves the call', function()
+        it('gives the signatures of a function from a used package', function()
+            -- 7: "\tprint(shout(u.toS));", the cursor just inside shout(
+            local result = help(7, 13)
+            assert.are.same({ 'shout(core.Str text)' }, vim.tbl_map(function(s) return s.label end, result.signatures))
+            assert.are.equal('core.Str text', active(result))
+        end)
+
+        it('follows the argument being typed, in each overload', function()
             local line = '\tcore.clamp(1, 2);'
             vim.api.nvim_buf_set_lines(main, 13, 13, false, { line })
             finally(function() vim.api.nvim_buf_set_lines(main, 13, 14, false, {}) end)
-            local function move_to(text) -- the cursor on `text`, as when typing up to it
-                vim.api.nvim_win_set_cursor(0, { 14, line:find(text, 1, true) - 1 })
-                vim.api.nvim_exec_autocmds('CursorMovedI', { buffer = main })
-            end
-            vim.api.nvim_win_set_cursor(0, { 14, line:find(',', 1, true) - 1 })
-            Signature.show()
-            assert.are.equal('core.Byte v', highlighted()[1])
-            assert.are.equal(7, #highlighted(), 'in each overload')
-            move_to('2')
-            assert.are.equal('core.Byte min', highlighted()[1])
-            move_to(';') -- after the )
-            assert.is_nil(Signature._win())
+            local first = help(14, line:find(',', 1, true) - 1)
+            assert.are.equal(7, #first.signatures)
+            assert.are.equal('core.Byte v', active(first))
+            assert.are.equal('core.Byte min', active(help(14, line:find('2', 1, true) - 1)))
+            assert.is_nil(help(14, line:find(';', 1, true) - 1), 'after the )')
         end)
 
-        it('closes when leaving insert mode, and shows functions without parameters', function()
+        it('gives functions without parameters', function()
             vim.api.nvim_buf_set_lines(main, 13, 13, false, { '\tgreetAll();' })
             finally(function() vim.api.nvim_buf_set_lines(main, 13, 14, false, {}) end)
-            vim.api.nvim_win_set_cursor(0, { 14, #'\tgreetAll(' })
-            Signature.show()
-            local win = Signature._win()
-            assert.are.same({ 'greetAll()' }, vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false))
-            vim.api.nvim_exec_autocmds('InsertLeave', { buffer = main })
-            assert.is_false(vim.api.nvim_win_is_valid(win))
+            assert.are.equal('greetAll()', help(14, #'\tgreetAll(').signatures[1].label)
         end)
 
-        it('says when the cursor is not in a call', function()
-            local out = StormTest.record()
-            vim.api.nvim_win_set_cursor(0, { 4, 0 })
-            Signature.show()
-            out.restore()
-            assert.matches('not in a function call', out.text())
-        end)
+        it(
+            "is Neovim's i_CTRL-S",
+            function() assert.are.equal('vim.lsp.buf.signature_help()', vim.fn.maparg('<C-S>', 'i', false, true).desc) end
+        )
     end)
 end)

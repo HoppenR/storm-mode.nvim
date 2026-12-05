@@ -1,4 +1,4 @@
--- The REPL buffer (`:Storm repl`), tied to the running Storm
+-- The REPL buffer (`:Storm repl`), for the Storm of the buffer it was opened from
 local M = {}
 
 local Lsp = require('storm-mode.lsp')
@@ -13,8 +13,8 @@ local function prompt() return interactive().REPL .. '> ' end
 ---@field history string[]
 ---@field index integer position in history while recalling
 ---@field pending string output that doesn't end in a newline yet
----@field stale boolean Storm stopped: the buffer shows a REPL that is gone
-local state = { history = {}, index = 1, pending = '', stale = false }
+---@field client_id integer? the Storm whose REPL the buffer shows
+local state = { history = {}, index = 1, pending = '' }
 
 ---@return boolean
 function M.exists() return state.buf ~= nil and vim.api.nvim_buf_is_valid(state.buf) end
@@ -49,9 +49,21 @@ local function flush_output()
     state.pending = ''
 end
 
+---A new Storm has a new REPL: start the buffer over
+local function follow_storm()
+    local client = M.exists() and Lsp.client(state.buf)
+    if not client then return end
+    if state.client_id and state.client_id ~= client.id then
+        M.clear()
+        insert({ '-- A new Storm: the REPL started over --' })
+    end
+    state.client_id = client.id
+end
+
 ---Show an input that was evaluated elsewhere (:Storm eval)
 ---@param expr string
 function M.add_input(expr)
+    follow_storm()
     local lines = vim.split(expr, '\n', { plain = true })
     lines[1] = prompt() .. lines[1]
     insert(lines)
@@ -95,6 +107,7 @@ local function on_submit(text)
         M.reset()
         return
     end
+    follow_storm()
     local source = state.source
     if source and not vim.api.nvim_buf_is_valid(source) then source = nil end
     interactive().evaluate(text, { bufnr = source, on_output = M.add_output, on_done = M.add_result })
@@ -120,12 +133,7 @@ local function create()
     vim.api.nvim_buf_set_name(buf, 'Storm REPL')
     vim.fn.prompt_setprompt(buf, prompt())
     vim.fn.prompt_setcallback(buf, on_submit)
-    -- Storm names complete here too, like in storm-mode buffers
-    vim.api.nvim_buf_call(buf, function() vim.opt_local.complete:prepend(require('storm-mode.complete').SOURCE) end)
-    vim.api.nvim_create_autocmd('CompleteDone', {
-        buffer = buf,
-        callback = function() require('storm-mode.complete').on_complete_done() end,
-    })
+    vim.bo[buf].omnifunc = "v:lua.require'storm-mode.complete'.omnifunc"
     vim.keymap.set('i', '<Up>', function() recall(-1) end, { buffer = buf, desc = 'Storm REPL: earlier input' })
     vim.keymap.set('i', '<Down>', function() recall(1) end, { buffer = buf, desc = 'Storm REPL: later input' })
     return buf
@@ -135,10 +143,7 @@ end
 function M.open()
     local current = vim.api.nvim_get_current_buf()
     if current ~= state.buf then state.source = current end
-    if not M.exists() then
-        state.buf = create()
-        state.stale = false
-    end
+    if not M.exists() then state.buf = create() end
     local win = vim.fn.win_findbuf(state.buf)[1]
     if win then
         vim.api.nvim_set_current_win(win)
@@ -150,8 +155,9 @@ end
 
 ---`:Storm repl reset`: start a new REPL and clear the buffer
 function M.reset()
-    if Lsp.is_running() then
-        interactive().evaluate('exit', { on_output = function() end, on_done = function() end })
+    local source = M.source()
+    if Lsp.is_running(source or vim.api.nvim_get_current_buf()) then
+        interactive().evaluate('exit', { bufnr = source, on_output = function() end, on_done = function() end })
     end
     M.clear()
     if M.exists() then
@@ -159,24 +165,5 @@ function M.reset()
     end
     state.index = #state.history + 1
 end
-
--- Tied to the Storm process: its REPL is gone when it stops
-local augroup = vim.api.nvim_create_augroup('StormModeRepl', { clear = true })
-vim.api.nvim_create_autocmd('User', {
-    group = augroup,
-    pattern = 'StormStopped',
-    callback = function()
-        if not M.exists() then return end
-        flush_output()
-        insert({ '-- Storm stopped; the REPL starts over with the next Storm --' })
-        state.stale = true
-    end,
-})
-Lsp.on_start(function()
-    if state.stale then
-        M.clear()
-        state.stale = false
-    end
-end)
 
 return M

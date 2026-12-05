@@ -1,25 +1,10 @@
--- :Storm, its subcommands and their completion, and the <Plug> mappings
+-- :Storm, its subcommands and their completion
 local M = {}
 
----@class vim.UsercmdOpts
----@field args string
----@field bang boolean
----@field count integer
----@field fargs string[]
----@field line1 integer
----@field line2 integer
----@field mods string
----@field name string
----@field range integer
----@field reg string
----@field smods table
-
 ---@class storm-mode.commands.item
----@field impl fun(args: string[], rest: string, bang: boolean) `rest` is the unsplit text after the
----subcommand, `bang` whether it ended in ! (`:Storm restart!`)
+---@field impl fun(args: string[], rest: string, opts?: vim.api.keyset.create_user_command.command_args) `rest`: the unsplit text after the subcommand
 ---@field complete? fun(subcmd_arg_lead: string, arg_lead: string): string[]
----@field buffer? boolean acts on the current buffer, which must be in storm-mode
----@field running? boolean needs a running Storm
+---@field buffer? boolean acts on the current buffer, which must be a Storm buffer
 
 ---@param words string[]
 ---@return fun(lead: string): string[]
@@ -32,62 +17,42 @@ end
 local function buffer() return require('storm-mode.buffer') end
 local function interactive() return require('storm-mode.interactive') end
 
----Whether Storm is running; if not, say how to start it
----@return boolean
-local function require_running()
-    if require('storm-mode.lsp').is_running() then return true end
-    vim.notify('Storm: not running, see :Storm start', vim.log.levels.WARN)
-    return false
-end
-
 ---@type table<string, storm-mode.commands.item>
 local debug_subcommands = {
     content = { impl = function() buffer().debug_content() end },
     error = { impl = function() buffer().debug_error() end },
-    recolor = { impl = function() buffer().debug_recolor() end },
-    reopen = { impl = function() buffer().debug_reopen() end },
     tree = { impl = function() buffer().debug_tree() end },
-    uncolor = { impl = function() buffer().debug_uncolor() end },
 }
+
+---The text of a command's range: the selected text for the last visual
+---selection (`:'<,'>`), whole lines otherwise
+---@param opts vim.api.keyset.create_user_command.command_args
+---@return string[]
+local function range_text(opts)
+    local first, last = vim.fn.getpos("'<"), vim.fn.getpos("'>")
+    if first[2] == opts.line1 and last[2] == opts.line2 then
+        return vim.fn.getregion(first, last, { type = vim.fn.visualmode() })
+    end
+    return vim.api.nvim_buf_get_lines(0, opts.line1 - 1, opts.line2, false)
+end
 
 ---@type table<string, storm-mode.commands.item>
 local subcommand_tbl = {
-    close = { buffer = true, impl = function() buffer().unset_mode(vim.api.nvim_get_current_buf()) end },
-    global = {
-        impl = function(args)
-            local action = args[1] or 'enable'
-            if action ~= 'enable' and action ~= 'disable' and action ~= 'toggle' then
-                vim.notify('Storm: usage: :Storm global [enable|disable|toggle]', vim.log.levels.ERROR)
-                return
-            end
-            buffer().global_set_mode(action)
-        end,
-        complete = complete_words({ 'enable', 'disable', 'toggle' }),
-    },
-    quit = { running = true, impl = function() buffer().quit() end },
     repl = {
+        buffer = true, -- in the REPL buffer: the buffer it was opened from
         impl = function(args)
             if args[1] == nil then
                 require('storm-mode.repl').open()
             elseif args[1] == 'reset' and #args == 1 then
-                if require_running() then require('storm-mode.repl').reset() end
+                require('storm-mode.repl').reset()
             elseif args[1] == 'list' and #args == 1 then
-                if require_running() then interactive().list_repls() end
+                interactive().list_repls()
             else
                 vim.notify('Storm: usage: :Storm repl [reset|list]', vim.log.levels.ERROR)
             end
         end,
         complete = complete_words({ 'list', 'reset' }),
     },
-    restart = {
-        running = true,
-        impl = function(_, _, bang)
-            -- Storm loads code from disk when it starts: save it first
-            if bang then interactive().write_buffers(function() return true end) end
-            require('storm-mode.lsp').restart()
-        end,
-    },
-    start = { impl = function() buffer().set_mode(vim.api.nvim_get_current_buf()) end },
     doc = {
         buffer = true,
         impl = function(_, rest)
@@ -100,12 +65,17 @@ local subcommand_tbl = {
             require('storm-mode.doc').show(name)
         end,
         complete = function(subcmd_arg_lead, arg_lead)
-            -- Completing asks Storm: don't start it for a buffer outside storm-mode
-            if require('storm-mode.buffer').storm_id(vim.api.nvim_get_current_buf()) == nil then return {} end
             return require('storm-mode.complete').complete_cmdline(arg_lead, subcmd_arg_lead)
         end,
     },
-    eval = { buffer = true, impl = function(_, rest) interactive().eval(vim.trim(rest)) end },
+    eval = {
+        buffer = true,
+        impl = function(_, rest, opts)
+            local expr = vim.trim(rest)
+            if expr == '' and opts and opts.range > 0 then expr = table.concat(range_text(opts), '\n') end
+            interactive().eval(expr)
+        end,
+    },
     run = {
         buffer = true,
         impl = function(args)
@@ -134,10 +104,8 @@ local subcommand_tbl = {
             return vim.tbl_filter(function(w) return vim.startswith(w, lead:match('%S*$')) end, files)
         end,
     },
-    errors = { buffer = true, impl = function() require('storm-mode.errors').show() end },
     debug = {
         buffer = true,
-        running = true,
         impl = function(args)
             if args == nil or args[1] == nil then return end
             local subcommand_key = args[1]
@@ -146,7 +114,7 @@ local subcommand_tbl = {
                 vim.notify('Storm: Unknown debug command: ' .. subcommand_key, vim.log.levels.ERROR)
                 return
             end
-            subcommand.impl({}, '', false)
+            subcommand.impl({}, '')
         end,
         complete = function(subcmd_arg_lead)
             return vim.tbl_filter(
@@ -157,9 +125,9 @@ local subcommand_tbl = {
     },
 }
 
----@param opts vim.UsercmdOpts
+---@param opts vim.api.keyset.create_user_command.command_args
 function M._handle_command(opts)
-    local subcommand_key, bang = opts.fargs[1]:match('^(.-)(!?)$')
+    local subcommand_key = opts.fargs[1]
     local args = #opts.fargs > 1 and vim.list_slice(opts.fargs, 2, #opts.fargs) or {}
     local rest = opts.args:match('^%s*%S+%s+(.-)%s*$') or ''
     local subcommand = subcommand_tbl[subcommand_key]
@@ -168,8 +136,7 @@ function M._handle_command(opts)
         return
     end
     if subcommand.buffer and not buffer().require_mode() then return end
-    if subcommand.running and not require_running() then return end
-    subcommand.impl(args, rest, bang == '!')
+    subcommand.impl(args, rest, opts)
 end
 
 ---The text after `:Storm`, or an abbreviation such as `:Sto`, on the command line
@@ -210,48 +177,8 @@ end
 
 vim.api.nvim_create_user_command('Storm', M._handle_command, {
     nargs = '+',
+    range = true, -- :'<,'>Storm eval
     complete = M._complete_command,
 })
-
----<Plug> mappings, see :help storm-mode.mappings
-local function plug(modes, name, rhs, desc)
-    vim.keymap.set(modes, '<Plug>(' .. name .. ')', rhs, { desc = 'Storm: ' .. desc })
-end
-plug(
-    'n',
-    'storm-doc-hover',
-    function() require('storm-mode.doc').hover() end,
-    'documentation for the name under the cursor (floating window)'
-)
-plug('n', 'storm-doc', '<Cmd>Storm doc<CR>', 'documentation for the name under the cursor (split)')
-plug('n', 'storm-definition', function()
-    if not buffer().require_mode() then return end
-    require('storm-mode.definition').goto_definition()
-end, 'go to the definition of the name under the cursor')
-plug('i', 'storm-signature', function()
-    if not buffer().require_mode() then return end
-    require('storm-mode.signature').show()
-end, 'signatures of the function being called')
-plug('n', 'storm-repl', '<Cmd>Storm repl<CR>', 'open the REPL buffer')
-plug('n', 'storm-eval', '<Cmd>Storm eval<CR>', 'evaluate an expression')
-plug('x', 'storm-eval', function()
-    if not buffer().require_mode() then return end
-    local lines = vim.fn.getregion(vim.fn.getpos('v'), vim.fn.getpos('.'), { type = vim.fn.mode() })
-    vim.api.nvim_feedkeys(vim.keycode('<Esc>'), 'nx', false)
-    interactive().eval(table.concat(lines, '\n'))
-end, 'evaluate the selection')
-plug('n', 'storm-run-cursor', '<Cmd>Storm run cursor<CR>', 'run the function at the cursor')
-plug('n', 'storm-run-all', '<Cmd>Storm run<CR>', 'run all functions in the file')
-plug('n', 'storm-reload', '<Cmd>Storm reload<CR>', 'reload the buffer')
-plug('n', 'storm-reload-package', '<Cmd>Storm reload package<CR>', 'reload the package')
-plug('n', 'storm-errors', '<Cmd>Storm errors<CR>', 'Storm errors in the quickfix list')
-plug('n', 'storm-start', '<Cmd>Storm start<CR>', 'start storm-mode for the buffer')
-plug('n', 'storm-close', '<Cmd>Storm close<CR>', 'stop storm-mode for the buffer')
-plug('n', 'storm-restart', '<Cmd>Storm restart<CR>', 'restart Storm')
-plug('n', 'storm-quit', '<Cmd>Storm quit<CR>', 'stop Storm')
-plug('n', 'storm-global-toggle', '<Cmd>Storm global toggle<CR>', 'toggle global storm-mode')
-for _, name in ipairs({ 'content', 'error', 'recolor', 'reopen', 'tree', 'uncolor' }) do
-    plug('n', 'storm-debug-' .. name, '<Cmd>Storm debug ' .. name .. '<CR>', 'debug ' .. name)
-end
 
 return M

@@ -1,10 +1,10 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Dotted pairs decode to arrays with a `tail` field, e.g. { "a", tail = "b" }
+-- Documentation views (:Storm doc): rendering Storm's entries, and with Storm
 local Doc = require('storm-mode.doc')
 local Lsp = require('storm-mode.lsp')
-local Names = require('storm-mode.names')
 
--- Reply for (documentation "core.print" ...)
+-- Reply for (documentation "core.print" ...); dotted pairs decode to arrays
+-- with a `tail` field, e.g. { "a", tail = "b" }
 local print_doc = {
     'print',
     { { 's', 'core.Str', 'core.Str', vim.NIL } },
@@ -86,18 +86,18 @@ describe('documentation from Storm', function()
 
     setup(function()
         -- The demo package, for documentation with a source position
-        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
+        StormTest.settings({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit('spec/test_data/small_source.bs')
         bufnr = vim.api.nvim_get_current_buf()
-        vim.cmd.Storm('start')
+        StormTest.start()
     end)
 
     teardown(function()
         vim.cmd('silent! only')
-        vim.cmd.Storm('quit')
+        StormTest.stop()
         wait(function() return not Lsp.is_running() end)
         vim.api.nvim_buf_delete(bufnr, { force = true })
-        require('storm-mode').setup({ include = {} })
+        StormTest.settings({ include = {} })
     end)
 
     before_each(function()
@@ -106,9 +106,12 @@ describe('documentation from Storm', function()
     end)
 
     it('asks Storm for the documentation of a name', function()
-        local docs = Names.documentation('core.print', vim.fn.getcwd())
-        assert.are.equal('print', docs[1][1])
-        assert.are.same({}, Names.documentation('doesNotExist', vim.fn.getcwd()))
+        local function docs(name)
+            local scope = { context = vim.fn.getcwd(), prefixes = {} }
+            return Lsp.request_sync(bufnr, 'storm/docs', { name = name, scope = scope }, 5000)
+        end
+        assert.are.equal('print', docs('core.print')[1][1])
+        assert.are.same({}, docs('doesNotExist'))
     end)
 
     it(':Storm doc opens a split; links and history work', function()
@@ -138,31 +141,19 @@ describe('documentation from Storm', function()
         assert.are.equal(windows, #vim.api.nvim_list_wins())
     end)
 
-    it('K opens a floating window for the name under the cursor', function()
+    it('hover (K) gives the documentation of the name under the cursor', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'core.print("x");' })
-        vim.api.nvim_win_set_cursor(0, { 1, 6 })
-        local source_win = vim.api.nvim_get_current_win()
-        vim.api.nvim_feedkeys('K', 'x', false)
-        local float = Doc._float()
-        assert.is_not_nil(float)
-        assert.are_not.equal('', vim.api.nvim_win_get_config(float.win).relative, 'is a floating window')
-        assert.matches('^public print', vim.api.nvim_buf_get_lines(float.buf, 0, 1, false)[1])
-        assert.are.equal(source_win, vim.api.nvim_get_current_win(), 'focus stays in the source')
-
-        -- K again enters the float, moving the cursor in the source closes it
-        vim.api.nvim_feedkeys('K', 'x', false)
-        assert.are.equal(float.win, vim.api.nvim_get_current_win())
-        vim.api.nvim_set_current_win(source_win)
-        vim.api.nvim_win_set_cursor(0, { 1, 0 })
-        vim.api.nvim_exec_autocmds('CursorMoved', { buffer = bufnr })
-        assert.is_false(vim.api.nvim_win_is_valid(float.win))
-        vim.cmd('silent! undo')
+        finally(function() vim.cmd('silent! undo') end)
+        assert.matches('vim%.lsp%.buf%.hover', vim.fn.maparg('K', 'n', false, true).desc, "Neovim's K")
+        local hover = StormTest.request(bufnr, 'textDocument/hover', 0, 6)
+        assert.matches('^public print%(core%.Str s%)', hover.contents.value)
+        assert.is_nil(StormTest.request(bufnr, 'textDocument/hover', 0, #'core.print("'), 'not a name')
     end)
 
     it('links to the source position, also in a loaded and modified file', function()
         vim.cmd.edit('spec/test_data/demo/main.bs')
         local main = vim.api.nvim_get_current_buf()
-        vim.cmd.Storm('start')
+        StormTest.start()
         vim.api.nvim_buf_set_lines(main, -1, -1, false, { '' }) -- modified: following must not fail (E37)
         vim.cmd.Storm({ 'doc', 'demo.answer' })
         local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
@@ -174,6 +165,17 @@ describe('documentation from Storm', function()
         assert.matches('answer', vim.api.nvim_get_current_line())
         vim.cmd('silent! only')
         vim.api.nvim_buf_delete(main, { force = true })
+    end)
+
+    it("finds functions with reference parameters, whose & Storm can't parse", function()
+        -- In Storm's http package, completing `toS` gives `toS(core.lang.Value&)`
+        local context = vim.fs.joinpath(require('storm-mode.lsp').settings().root, 'http')
+        local out = StormTest.record()
+        local docs =
+            Lsp.request_sync(bufnr, 'storm/docs', { name = 'toS', scope = { context = context, prefixes = {} } }, 5000)
+        out.restore()
+        assert.is_true(vim.iter(docs):any(function(d) return vim.tbl_get(d, 2, 1, 2) == 'core.lang.Value' end))
+        assert.is_false(out.find('While processing'), out.text())
     end)
 
     it('warns when there is no documentation', function()

@@ -12,12 +12,8 @@ local M = {}
 ---@class storm-mode.sexp.list: { [integer]: storm-mode.sexp }
 ---@field tail? storm-mode.sexp improper tail of a dotted list
 
-------------------------------------------------------------------------------
--- Symbols
-
 local sym_mt = {}
 
----Symbol helper class
 ---@class storm-mode.sym
 ---@field protected __sym string
 ---@param name string
@@ -32,20 +28,17 @@ function sym_mt.__tostring(self) return self.__sym end
 
 function sym_mt.__eq(lhs, rhs) return lhs.__sym == rhs.__sym end
 
----Symbol ids, shared by both directions of the protocol
----@type table<string, integer>
-local sym_to_id = {}
----@type table<integer, storm-mode.sym>
-local id_to_sym = {}
-local next_id = 1
+---Encodes and decodes the messages of one connection (symbol ids are per connection)
+---@class storm-mode.protocol.codec
+---@field sym_to_id table<string, integer>
+---@field id_to_sym table<integer, storm-mode.sym>
+---@field next_id integer
+local Codec = {}
+Codec.__index = Codec
 
----Forget all symbols; call when a new Storm process starts
-function M.reset()
-    sym_to_id, id_to_sym, next_id = {}, {}, 1
-end
-
-------------------------------------------------------------------------------
--- Encoding
+---A codec for a new connection
+---@return storm-mode.protocol.codec
+function M.new() return setmetatable({ sym_to_id = {}, id_to_sym = {}, next_id = 1 }, Codec) end
 
 ---Encode as 4 bytes (32-bit unsigned, big-endian order)
 ---@param num integer
@@ -65,24 +58,26 @@ end
 local function enc_string(str) return enc_number(#str) .. str end
 
 ---Encode symbol, new (0x4) or old (0x5)
+---@param codec storm-mode.protocol.codec
 ---@param s storm-mode.sym
 ---@return string
-local function enc_sym(s)
+local function enc_sym(codec, s)
     local name = tostring(s)
-    local id = sym_to_id[name]
+    local id = codec.sym_to_id[name]
     if id then return string.char(0x5) .. enc_number(id) end
-    id = next_id
-    next_id = next_id + 1
-    sym_to_id[name] = id
-    id_to_sym[id] = s
+    id = codec.next_id
+    codec.next_id = id + 1
+    codec.sym_to_id[name] = id
+    codec.id_to_sym[id] = s
     return string.char(0x4) .. enc_number(id) .. enc_string(name)
 end
 
 local enc_list
 
+---@param codec storm-mode.protocol.codec
 ---@param val storm-mode.sexp
 ---@param out string[]
-local function enc_value(val, out)
+local function enc_value(codec, val, out)
     local t = type(val)
     if val == vim.NIL then
         out[#out + 1] = string.char(0x0)
@@ -91,36 +86,33 @@ local function enc_value(val, out)
     elseif t == 'string' then
         out[#out + 1] = string.char(0x3) .. enc_string(val)
     elseif M.is_sym(val) then
-        out[#out + 1] = enc_sym(val --[[@as storm-mode.sym]])
+        out[#out + 1] = enc_sym(codec, val --[[@as storm-mode.sym]])
     elseif t == 'table' then
-        enc_list(val, out)
+        enc_list(codec, val, out)
     else
         error('Unexpected val type: ' .. t)
     end
 end
 
+---@param codec storm-mode.protocol.codec
 ---@param list storm-mode.sexp.list
 ---@param out string[]
-function enc_list(list, out)
+function enc_list(codec, list, out)
     for _, val in ipairs(list) do
         out[#out + 1] = string.char(0x1)
-        enc_value(val, out)
+        enc_value(codec, val, out)
     end
-    enc_value(list.tail or vim.NIL, out)
+    enc_value(codec, list.tail or vim.NIL, out)
 end
 
----Encode a message: header and body
 ---@param message storm-mode.sexp.list
 ---@return string
-function M.enc_message(message)
+function Codec:encode(message)
     local out = {}
-    enc_list(message, out)
+    enc_list(self, message, out)
     local body = table.concat(out)
     return string.char(0x0) .. enc_number(#body) .. body
 end
-
-------------------------------------------------------------------------------
--- Decoding
 
 ---@param s string
 ---@param p integer
@@ -144,34 +136,36 @@ end
 local dec_entry
 
 ---Decode a list, starting after its first 0x01 tag
+---@param codec storm-mode.protocol.codec
 ---@param s string
 ---@param p integer
 ---@return storm-mode.sexp.list, integer
-local function dec_list(s, p)
+local function dec_list(codec, s, p)
     local list = {}
     local value
-    value, p = dec_entry(s, p)
+    value, p = dec_entry(codec, s, p)
     list[1] = value
     while s:byte(p) == 0x01 do
-        value, p = dec_entry(s, p + 1)
+        value, p = dec_entry(codec, s, p + 1)
         list[#list + 1] = value
     end
     local tail
-    tail, p = dec_entry(s, p)
+    tail, p = dec_entry(codec, s, p)
     if tail ~= vim.NIL then list.tail = tail end
     return list, p
 end
 
+---@param codec storm-mode.protocol.codec
 ---@param s string
 ---@param p integer
 ---@return storm-mode.sexp, integer
-function dec_entry(s, p)
+function dec_entry(codec, s, p)
     local tag = s:byte(p)
     p = p + 1
     if tag == 0x00 then
         return vim.NIL, p
     elseif tag == 0x01 then
-        return dec_list(s, p)
+        return dec_list(codec, s, p)
     elseif tag == 0x02 then
         return dec_number(s, p)
     elseif tag == 0x03 then
@@ -181,13 +175,13 @@ function dec_entry(s, p)
         id, p = dec_number(s, p)
         name, p = dec_string(s, p)
         local new_sym = M.sym(name)
-        sym_to_id[name] = id
-        id_to_sym[id] = new_sym
+        codec.sym_to_id[name] = id
+        codec.id_to_sym[id] = new_sym
         return new_sym, p
     elseif tag == 0x05 then
         local id
         id, p = dec_number(s, p)
-        local known = id_to_sym[id]
+        local known = codec.id_to_sym[id]
         if known == nil then error('unknown symbol id ' .. id, 0) end
         return known, p
     elseif tag == nil then
@@ -202,7 +196,7 @@ end
 ---@return storm-mode.sexp.list|string|nil message
 ---@return string rest
 ---@return string? err
-function M.dec_message(buffer)
+function Codec:decode(buffer)
     if #buffer == 0 then return nil, '' end
 
     if buffer:byte(1) ~= 0x00 then
@@ -218,14 +212,13 @@ function M.dec_message(buffer)
 
     local body = buffer:sub(6, body_end)
     local rest = buffer:sub(body_end + 1)
-    local ok, value, next_p = pcall(dec_entry, body, 1)
+    local ok, value, next_p = pcall(dec_entry, self, body, 1)
     if not ok then return nil, rest, 'failed to decode message: ' .. tostring(value) end
     if next_p ~= #body + 1 then return nil, rest, string.format('message has %d trailing bytes', #body + 1 - next_p) end
     if type(value) ~= 'table' or M.is_sym(value) then return nil, rest, 'message is not a list' end
     return value, rest
 end
 
-------------------------------------------------------------------------------
 -- Positions: Storm counts characters
 
 ---Text of a file: from a loaded buffer if there is one, otherwise from disk

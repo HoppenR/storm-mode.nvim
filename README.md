@@ -10,34 +10,39 @@
 
 ## - Introduction - :cloud_with_lightning:
 
-**`storm-mode.nvim`** is a Neovim plugin for the language server built into
-the [Storm](https://storm-lang.org/) compiler, for all of Storm's languages.
+**`storm-mode.nvim`** runs the language server built into the
+[Storm](https://storm-lang.org/) compiler as a `vim.lsp` client, for all of
+Storm's languages:
 
-- Syntax highlighting and indentation.
-- Name completion with `<C-n>`, or as you type with `'autocomplete'`; `<C-y>`
-  adds the `()` of a function.
-- Documentation with `K` or `:Storm doc`, go to definition with `gd`, and
-  signature help with `<C-s>` in insert mode.
-- Errors as diagnostics, and in the quickfix list with `:Storm errors`.
-- Evaluating, running and reloading code in the running Storm, and a REPL
-  buffer (`:Storm repl`).
-- `<Plug>` mappings for your own keymaps.
+- colors, indentation and errors as diagnostics;
+- completion, documentation (`K`, `:Storm doc`), go to definition (`<C-]>`)
+  and signature help (`<C-s>`), with Neovim's LSP keys;
+- evaluating, running and reloading code in Storm, and a REPL buffer.
 
 ## - Requirements - :memo:
 
-- Up to date version of [**`Neovim`**](https://neovim.io/), v0.12.0 or newer!
+- [**`Neovim`**](https://neovim.io/) 0.12 or newer.
 - [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.7.0 or newer
-  (0.7.9 or newer recommended). Distribution packages may be older: with
-  Ubuntu 24.04's 0.6.20, `:Storm eval`, `run`, `reload` and the REPL don't
-  work. With Nix, `nix build .#storm-lang` builds a supported version.
-- For testing: [**`Lux`**](https://lux.lumen-labs.org/), or Nix (see
-  Testing below).
+  (0.7.9 recommended; Ubuntu 24.04's 0.6.20 is too old). With Nix,
+  `nix build .#storm-lang` builds one.
+- For testing: [**`Lux`**](https://lux.lumen-labs.org/) or Nix.
 
 ## - Installation - :package:
 
 Use your favorite method of installation.
 
 <details open>
+<summary>vim.pack</summary>
+
+```lua
+vim.pack.add({ 'https://github.com/HoppenR/storm-mode.nvim' })
+```
+
+To stay on a major version: `{ src = ..., version = vim.version.range('4') }`.
+
+</details>
+
+<details>
 <summary>Rocks.nvim</summary>
 
 Run `:Rocks install storm-mode.nvim`.
@@ -61,10 +66,7 @@ vim.opt.packpath:prepend(vim.fn.expand('~/.local/share/lux/tree/jit/site'))
 <summary>Lazy.nvim</summary>
 
 ```lua
-return {
-    'HoppenR/storm-mode.nvim',
-    -- opts = { ... }, -- options, see :help storm-mode.setup()
-}
+return { 'HoppenR/storm-mode.nvim' }
 ```
 
 </details>
@@ -108,36 +110,35 @@ vim.opt.runtimepath:prepend(vim.fn.expand('~/storm/storm-mode.nvim'))
 
 </details>
 
-> [!IMPORTANT]
-> `storm-mode.nvim` requires Storm to be installed on the system. Calling
-> `require('storm-mode').setup()` is optional; it's needed if Storm is
-> installed somewhere other than `/usr/bin/storm` and `/usr/lib/storm/`, or
-> to change other options.
->
-> See [**the documentation**](./doc/storm-mode.txt) for
-> more info and examples on how to set up `storm-mode.nvim`.
-
-## - Troubleshooting - :mag:
-
-The `:checkhealth storm-mode` command can help troubleshoot configuration
-issues.
-
-If names from your own files don't complete or resolve, or `:Storm run` can't
-find your functions, the files aren't in a package Storm knows. Add the
-project with the `include` option, for example from a per-project
-`.nvim.lua`: see `:help storm-mode.packages`.
-
 ## - Usage - :books:
 
-Run `:Storm start` in a buffer, or `:Storm global` to use storm-mode for all
-supported files. To always use it, add to your `init.lua`:
-
 ```lua
-require('storm-mode.commands')
-vim.cmd.Storm('global')
+vim.lsp.enable('storm')
+-- Only if Storm isn't in /usr/bin/storm and /usr/lib/storm/:
+vim.lsp.config('storm', {
+    settings = { storm = { compiler = '/opt/storm/storm', root = '/opt/storm/root/' } },
+})
 ```
 
-See `:help storm-mode` for the commands, options and `<Plug>` mappings.
+Storm then starts for `.bs` and `.bnf` files. A git repository, or a
+directory with a `.storm` file, is a project: a Storm package of its own.
+
+Keymaps and automatic completion go in an `LspAttach` autocommand:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+    callback = function(ev)
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if not client or client.name ~= 'storm' then return end
+        vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
+        vim.keymap.set('n', '<localleader>r', '<Cmd>Storm run cursor<CR>',
+            { buffer = ev.buf, desc = 'Storm: run cursor' })
+    end,
+})
+```
+
+See `:help storm-mode` for the commands and settings, and run
+`:checkhealth storm-mode` if something doesn't work.
 
 ## - Testing - :test_tube:
 

@@ -1,6 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Eval, run and reload against Storm, with spec/test_data/demo as package `demo`
-local Errors = require('storm-mode.errors')
 local Interactive = require('storm-mode.interactive')
 local Lsp = require('storm-mode.lsp')
 
@@ -30,21 +29,25 @@ end
 describe('interactive compilation', function()
     local bufnr, out
 
-    local function compile_diagnostics(b) return vim.diagnostic.get(b or bufnr, { namespace = Errors.compile_ns }) end
+    ---Compile errors: what the server published (pushed)
+    local function compile_diagnostics()
+        local ns = vim.lsp.diagnostic.get_namespace(Lsp.client(bufnr).id, false)
+        return vim.diagnostic.get(bufnr, { namespace = ns })
+    end
     local function set_answer(text) vim.api.nvim_buf_set_lines(bufnr, ANSWER_LINE - 1, ANSWER_LINE, false, { text }) end
 
     setup(function()
-        require('storm-mode').setup({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
+        StormTest.settings({ include = { { path = 'spec/test_data/demo', package = 'demo' } } })
         vim.cmd.edit(MAIN)
         bufnr = vim.api.nvim_get_current_buf()
-        vim.cmd.Storm('start')
+        StormTest.start()
     end)
 
     teardown(function()
-        vim.cmd.Storm('quit')
+        StormTest.stop()
         wait(function() return not Lsp.is_running() end)
         vim.api.nvim_buf_delete(bufnr, { force = true })
-        require('storm-mode').setup({ include = {} })
+        StormTest.settings({ include = {} })
     end)
 
     before_each(function()
@@ -68,7 +71,7 @@ describe('interactive compilation', function()
     end)
 
     it('passes include paths to Storm', function()
-        local args = table.concat(Lsp.compiler_args(), ' ')
+        local args = table.concat(Lsp.compiler_args(Lsp.settings()), ' ')
         assert.matches('%-I demo .*spec/test_data/demo/', args)
     end)
 
@@ -101,17 +104,19 @@ describe('interactive compilation', function()
             return vim.tbl_filter(function(n) return n.msg:find('syntax error') end, out.notifications)
         end
         assert.is_true(wait(function() return #errors() > 0 end))
-        local errors = errors()
-        assert.are.equal(1, #errors)
-        assert.are.equal(vim.log.levels.ERROR, errors[1].level)
+        local found = errors()
+        assert.are.equal(1, #found)
+        assert.are.equal(vim.log.levels.ERROR, found[1].level)
     end)
 
-    it('<Plug>(storm-eval) in visual mode evaluates the selection', function()
-        vim.keymap.set('x', '<F5>', '<Plug>(storm-eval)', { buffer = bufnr })
+    it(":'<,'>Storm eval evaluates the selection, or whole lines for other ranges", function()
         vim.api.nvim_win_set_cursor(0, { ANSWER_LINE, 4 }) -- "40 + 2;"
-        vim.api.nvim_feedkeys(vim.keycode('v5l<F5>'), 'x', false)
+        vim.api.nvim_feedkeys(vim.keycode('v5l:Storm eval<CR>'), 'x', false)
         assert.is_true(out.wait_for('=> 42'))
-        vim.keymap.del('x', '<F5>', { buffer = bufnr })
+        vim.cmd(ANSWER_LINE .. 'Storm eval') -- "    40 + 2;"
+        assert.is_true(wait(function()
+            return #vim.tbl_filter(function(e) return e.text == '=> 42' end, out.echoes) == 2
+        end))
     end)
 
     it(':Storm run shows the results and output of all functions as they arrive', function()
@@ -141,14 +146,6 @@ describe('interactive compilation', function()
         local diagnostic = compile_diagnostics()[1]
         assert.are.equal(ANSWER_LINE - 1, diagnostic.lnum)
         assert.matches('Type error: Expected core%.Int but got core%.Str', diagnostic.message)
-        assert.is_true(out.wait_for('1 error, see :Storm errors'))
-        assert.are.same({}, vim.fn.getqflist(), 'the quickfix list is only filled by :Storm errors')
-
-        -- :Storm errors shows them too
-        vim.cmd.Storm({ 'errors' })
-        assert.is_true(wait(function() return #vim.fn.getqflist() > 0 end))
-        assert.matches('Type error', vim.fn.getqflist()[1].text)
-        vim.cmd('cclose')
 
         set_answer('    40 + 2;')
         vim.cmd.Storm({ 'reload' })

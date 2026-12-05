@@ -1,4 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
+-- Indentation as Storm says ('indentexpr', storm/indent)
 local Lsp = require('storm-mode.lsp')
 
 describe('indentation', function()
@@ -9,11 +10,11 @@ describe('indentation', function()
         bufnr = vim.api.nvim_get_current_buf()
         vim.bo[bufnr].shiftwidth = 4
         vim.bo[bufnr].expandtab = true
-        vim.cmd.Storm('start')
+        StormTest.start()
     end)
 
     after_each(function()
-        vim.cmd.Storm('quit')
+        StormTest.stop()
         vim.wait(3000, function() return not Lsp.is_running() end)
         vim.api.nvim_buf_delete(bufnr, { force = true })
     end)
@@ -49,12 +50,9 @@ describe('indentation', function()
     end)
 
     it('indents to the column of a character when Storm answers `as`', function()
-        local sym = require('storm-mode.protocol').sym
-        local id = require('storm-mode.buffer').storm_id(bufnr)
-        -- Line 9 is `Str s = "a" +`: indent line 10 as the `"` of "a" (char offset
-        -- of line 9's start + 8). Storm answers this line with a level: stubbed.
-        local line9 = vim.api.nvim_buf_get_offset(bufnr, 8)
-        local request_stub = stub(Lsp, 'request_sync').returns({ id, sym 'as', line9 + 8 })
+        -- Line 9 is `Str s = "a" +`: indent line 10 as the `"` of "a". Storm
+        -- answers this line with a level: stubbed.
+        local request_stub = stub(Lsp, 'request_sync').returns({ line = 8, character = 8 })
         vim.cmd('silent normal! 10G==')
         request_stub:revert()
         assert.are.equal('        "b";', vim.api.nvim_buf_get_lines(bufnr, 9, 10, false)[1])
@@ -72,6 +70,20 @@ describe('indentation', function()
         vim.api.nvim_win_set_cursor(0, { 2, 0 })
         vim.api.nvim_feedkeys(vim.keycode('Ause core:io; x = a ? b : c<Esc>'), 'xt', false)
         assert.are.equal(0, calls)
+    end)
+
+    it('indents a negative level (a label-like `a:`) as 0', function()
+        local Server = require('storm-mode.server')
+        -- Storm sends -1 as 0x1FFFFFFF
+        assert.are.same(
+            { 0, 0, 3 },
+            { Server.indent_level(0x1FFFFFFF), Server.indent_level(0), Server.indent_level(3) }
+        )
+        local last = vim.api.nvim_buf_line_count(bufnr)
+        vim.api.nvim_win_set_cursor(0, { last, 0 })
+        vim.api.nvim_feedkeys(vim.keycode('oa:b<Esc>'), 'xt', false)
+        finally(function() vim.api.nvim_buf_set_lines(bufnr, last, last + 1, false, {}) end)
+        assert.are.equal('a:b', vim.api.nvim_buf_get_lines(bufnr, last, last + 1, false)[1])
     end)
 
     it('keeps the indentation when Storm does not answer', function()

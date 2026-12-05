@@ -1,78 +1,38 @@
--- Go to definition: 'tagfunc' and `gd`
+-- Where a name is defined (textDocument/definition)
 local M = {}
 
-local Complete = require('storm-mode.complete')
 local Names = require('storm-mode.names')
 local Protocol = require('storm-mode.protocol')
 
 ---Positions in Storm's C++ code start with this
 local CPP_SOURCE = 'source for compiler:'
 
----@class storm-mode.definition.location
----@field file string
----@field offset integer character offset (0-based) in the file
-
 ---Where `name` (as written in `bufnr`) is defined
 ---@param name string
 ---@param bufnr integer
----@return storm-mode.definition.location[] files definitions that can be opened
+---@param ask storm-mode.names.ask
+---@return lsp.Location[] locations definitions in files that can be opened
 ---@return string[] cpp headers of definitions in Storm's C++ code
-function M.locations(name, bufnr)
-    local docs = Names.lookup(name, bufnr)
-    local files, cpp = {}, {}
-    for _, doc in ipairs(docs) do
-        local pos = doc[6]
+function M.locations(name, bufnr, ask)
+    local locations, cpp = {}, {}
+    for _, doc in ipairs(Names.lookup(name, bufnr, ask)) do
+        local pos = doc[6] -- (file start end), in characters
         if type(pos) == 'table' and type(pos[1]) == 'string' and type(pos[2]) == 'number' then
+            local lines = not vim.startswith(pos[1], CPP_SOURCE) and Protocol.file_lines(pos[1])
             if vim.startswith(pos[1], CPP_SOURCE) then
                 table.insert(cpp, pos[1]:sub(#CPP_SOURCE + 1))
-            elseif vim.fn.filereadable(pos[1]) == 1 then
-                table.insert(files, { file = pos[1], offset = pos[2] })
+            elseif lines then
+                local lnum, col = Protocol.char_pos(lines, pos[2])
+                local position =
+                    { line = lnum - 1, character = vim.str_utfindex(lines[lnum] or '', 'utf-32', col - 1, false) }
+                table.insert(
+                    locations,
+                    { uri = vim.uri_from_fname(pos[1]), range = { start = position, ['end'] = position } }
+                )
             end
         end
     end
-    return files, cpp
-end
-
----'tagfunc' for storm-mode buffers; falls back to tags files
----@param pattern string
----@param flags string
----@return table[]|vim.NIL
-function M.tagfunc(pattern, flags)
-    if flags:find('i', 1, true) then
-        return vim.NIL -- insert-mode tag completion
-    end
-    local bufnr = vim.api.nvim_get_current_buf()
-    local name = pattern
-    if flags:find('c', 1, true) then name = Complete.name_at_cursor() or pattern end
-    local files = M.locations(name, bufnr)
-    if #files == 0 then return vim.NIL end
-    local tags = {}
-    for _, loc in ipairs(files) do
-        local row, col = Protocol.char_pos(Protocol.file_lines(loc.file) or {}, loc.offset)
-        table.insert(
-            tags,
-            { name = pattern, filename = loc.file, cmd = string.format('call cursor(%d, %d)', row, col) }
-        )
-    end
-    return tags
-end
-
----`gd`: go to the definition, or Vim's `gd` for names Storm doesn't know
-function M.goto_definition()
-    local bufnr = vim.api.nvim_get_current_buf()
-    local name = Complete.name_at_cursor()
-    if name ~= nil then
-        local files, cpp = M.locations(name, bufnr)
-        if #files > 0 then
-            vim.cmd.tjump(vim.fn.escape(name, ' |'))
-            return
-        end
-        if #cpp > 0 then
-            vim.notify(string.format("Storm: %s is defined in Storm's C++ source (%s)", name, cpp[1]))
-            return
-        end
-    end
-    vim.cmd('normal! gd')
+    return locations, cpp
 end
 
 return M

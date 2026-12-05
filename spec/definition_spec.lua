@@ -1,5 +1,5 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil
--- Go to definition (gd, <C-]>, the tag stack) with Storm
+-- Go to definition (textDocument/definition: <C-]>, vim.lsp.buf.definition) with Storm
 local Lsp = require('storm-mode.lsp')
 
 local function wait(cond, ms) return vim.wait(ms or StormTest.TIMEOUT_MS, cond, 20) end
@@ -8,29 +8,29 @@ local function wait(cond, ms) return vim.wait(ms or StormTest.TIMEOUT_MS, cond, 
 --   5 	greetAll();
 --   6 	Url u = cwdUrl();            (use core:io)
 --   7 	print(shout(u.toS));         (shout: use names:util)
---   8 	Int count = 1;
---   9 	count = count + 1;
 --  12 void greetAll() {
 describe('go to definition', function()
     local main, out
 
     local function cursor() return vim.api.nvim_win_get_cursor(0) end
     local function file() return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t') end
+    ---Definitions of the name on column `col` of line `row` (1-based)
+    local function definition(row, col) return StormTest.request(main, 'textDocument/definition', row - 1, col) end
 
     setup(function()
-        require('storm-mode').setup({ include = { { path = 'spec/test_data/names', package = 'names' } } })
+        StormTest.settings({ include = { { path = 'spec/test_data/names', package = 'names' } } })
         vim.cmd.edit('spec/test_data/names/main.bs')
         main = vim.api.nvim_get_current_buf()
-        vim.cmd.Storm('start')
+        StormTest.start()
     end)
 
     teardown(function()
-        vim.cmd.Storm('quit')
+        StormTest.stop()
         wait(function() return not Lsp.is_running() end)
         local tools = vim.fn.bufnr('spec/test_data/names/util/tools.bs')
         if tools ~= -1 then vim.api.nvim_buf_delete(tools, { force = true }) end
         vim.api.nvim_buf_delete(main, { force = true })
-        require('storm-mode').setup({ include = {} })
+        StormTest.settings({ include = {} })
     end)
 
     before_each(function()
@@ -41,23 +41,25 @@ describe('go to definition', function()
 
     after_each(function() out.restore() end)
 
-    it('gd jumps to a definition in the same file, and the tag stack goes back', function()
+    it('gives the location of a definition in the same file', function()
+        local locations = definition(5, 2)
+        assert.are.equal(1, #locations)
+        assert.are.equal(vim.uri_from_bufnr(main), locations[1].uri)
+        assert.are.same({ line = 11, character = 0 }, locations[1].range.start)
+    end)
+
+    it("<C-]> goes to the definition through Neovim's tagfunc, and the tag stack goes back", function()
+        assert.are.equal('v:lua.vim.lsp.tagfunc', vim.bo[main].tagfunc)
         vim.api.nvim_win_set_cursor(0, { 5, 2 })
-        vim.cmd('normal gd')
+        vim.cmd('execute "normal \\<C-]>"')
         assert.are.same({ 12, 0 }, cursor())
         vim.cmd('pop')
         assert.are.same({ 5, 2 }, cursor())
     end)
 
-    it('<C-]> goes to the definition through the tagfunc', function()
-        vim.api.nvim_win_set_cursor(0, { 5, 2 })
-        vim.cmd('execute "normal \\<C-]>"')
-        assert.are.same({ 12, 0 }, cursor())
-    end)
-
     it('finds names in the packages the file uses', function()
         vim.api.nvim_win_set_cursor(0, { 7, 9 })
-        vim.cmd('normal gd')
+        vim.cmd('execute "normal \\<C-]>"')
         assert.are.equal('tools.bs', file())
         assert.are.same({ 1, 0 }, cursor())
         vim.cmd('pop')
@@ -65,18 +67,14 @@ describe('go to definition', function()
     end)
 
     it("says which header defines a name in Storm's C++ code", function()
-        vim.api.nvim_win_set_cursor(0, { 7, 2 })
-        vim.cmd('normal gd')
-        assert.are.same({ 7, 2 }, cursor())
-        assert.matches("print is defined in Storm's C%+%+ source %(Compiler/Lib/Io%.h%)", out.text())
-        vim.api.nvim_win_set_cursor(0, { 6, 1 })
-        vim.cmd('normal gd')
-        assert.matches("Url is defined in Storm's C%+%+ source", out.text(), nil, 'found through use core:io')
+        assert.are.same({}, definition(7, 2))
+        assert.is_true(out.wait_for("print is defined in Storm's C%+%+ source %(Compiler/Lib/Io%.h%)"))
+        assert.are.same({}, definition(6, 1))
+        assert.is_true(out.wait_for("Url is defined in Storm's C%+%+ source"), 'found through use core:io')
     end)
 
-    it("falls back to Vim's gd for names Storm doesn't know, like local variables", function()
-        vim.api.nvim_win_set_cursor(0, { 9, 2 })
-        vim.cmd('normal gd')
-        assert.are.same({ 8, 5 }, cursor())
-    end)
+    it(
+        "doesn't map gd: that's the user's (e.g. vim.lsp.buf.definition)",
+        function() assert.are.equal('', vim.fn.maparg('gd', 'n')) end
+    )
 end)

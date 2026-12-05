@@ -1,15 +1,14 @@
--- :Storm eval, run and reload: evaluating, running and reloading code in the
--- running Storm
+-- :Storm eval, run and reload (storm/eval, storm/run, storm/reload in server.lua)
 local M = {}
 
-local Errors = require('storm-mode.errors')
 local Lsp = require('storm-mode.lsp')
 local Output = require('storm-mode.output')
-local sym = require('storm-mode.protocol').sym
 
-local REPL_TIMEOUT_MS = 5000
+local TIMEOUT_MS = 5000
+---Milliseconds without output from `:Storm run` after which it's shown
+local RUN_QUIET_MS = 300
 
----The REPL that is used; Storm has one per language, for the whole process
+---The REPL's name, for the prompt (the server uses Basic Storm's)
 M.REPL = 'bs'
 
 ---File name of a buffer, or nil for buffers without a file
@@ -21,12 +20,16 @@ local function file_name(bufnr)
     return name
 end
 
----REPLs the running Storm offers
----@return string[]
-function M.repls()
-    local reply = Lsp.request_sync({ sym 'repl-available' }, REPL_TIMEOUT_MS)
-    return vim.tbl_filter(function(r) return type(r) == 'string' end, reply or {})
+---The buffer's document, if it's attached to Storm
+---@param bufnr integer
+---@return lsp.TextDocumentIdentifier?
+local function text_document(bufnr)
+    if require('storm-mode.buffer').storm_id(bufnr) then return { uri = vim.uri_from_bufnr(bufnr) } end
 end
+
+---REPLs Storm offers
+---@return string[]
+function M.repls() return Lsp.request_sync(nil, 'storm/repls', {}, TIMEOUT_MS) or {} end
 
 ---`:Storm repl list`
 function M.list_repls()
@@ -34,19 +37,8 @@ function M.list_repls()
     Output.notify('REPLs: ' .. (#names > 0 and table.concat(names, ', ') or 'none'))
 end
 
----Show the result of `repl-eval` (or `run`): (result) or (nil error)
----@param args storm-mode.sexp[]
-local function on_result(args)
-    local result, err = args[1], args[2]
-    if type(result) == 'string' then
-        Output.echo('=> ' .. result)
-    elseif type(err) == 'string' then
-        Output.notify(err, vim.log.levels.ERROR)
-    end
-end
-
 ---@class storm-mode.interactive.evaluate_opts
----@field bufnr? integer storm-mode buffer whose package names are looked up in
+---@field bufnr? integer buffer whose package names are looked up in
 ---@field on_output fun(chunk: string) output printed while evaluating
 ---@field on_done fun(result: string?, err: string?) the result, or an error
 
@@ -54,26 +46,12 @@ end
 ---@param expr string
 ---@param opts storm-mode.interactive.evaluate_opts
 function M.evaluate(expr, opts)
-    local file
-    if opts.bufnr and require('storm-mode.buffer').storm_id(opts.bufnr) then -- sends pending changes
-        file = file_name(opts.bufnr)
-    end
-    Lsp.capture({ sym 'repl-eval', M.REPL, expr, file or vim.NIL }, {
-        reply = true,
-        on_text = opts.on_output,
-        on_done = function(_, reply, err)
-            if reply == nil then
-                opts.on_done(nil, 'eval failed: ' .. tostring(err))
-                return
-            end
-            local result, eval_err = reply[1], reply[2]
-            if type(result) == 'string' then
-                opts.on_done(result)
-            else
-                opts.on_done(nil, type(eval_err) == 'string' and eval_err or 'eval failed')
-            end
-        end,
-    })
+    local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
+    Lsp.request(bufnr, 'storm/eval', { expr = expr, textDocument = text_document(bufnr) }, function(r, err)
+        if not r then return opts.on_done(nil, 'eval failed: ' .. tostring(err)) end
+        if r.result ~= vim.NIL then return opts.on_done(r.result) end
+        opts.on_done(nil, r.error ~= vim.NIL and r.error or 'eval failed')
+    end, opts.on_output)
 end
 
 ---`:Storm eval`: evaluate an expression (prompts if `expr` is empty)
@@ -109,57 +87,40 @@ function M.eval(expr)
     })
 end
 
----Storm's id for the current buffer, with all changes sent
----@return integer?
-local function current_file() return require('storm-mode.buffer').storm_id(vim.api.nvim_get_current_buf()) end
-
----Milliseconds without output after which run output is checked for errors
-local RUN_QUIET_MS = 300
-
 ---Run all public functions without parameters in the current file, or the one
----at the cursor. Running all gets no reply: it takes output of no other command.
+---at the cursor. Running all gets no reply: its output belongs to no command.
 ---@param at_cursor boolean
 function M.run(at_cursor)
-    local file = current_file()
-    if file == nil then return end
-    local message = { sym 'run', file }
-    if at_cursor then
-        table.insert(message, require('storm-mode.buffer').cursor_char(vim.api.nvim_get_current_buf()))
-    end
-    local scope = { vim.api.nvim_get_current_buf() }
+    local bufnr = vim.api.nvim_get_current_buf()
+    local params = { textDocument = text_document(bufnr) }
+    if not params.textDocument then return end
     local lines = Output.stream(Output.echo)
 
     if at_cursor then
-        Lsp.capture(message, {
-            reply = true,
-            on_text = function(chunk) lines:push(chunk) end,
-            on_done = function(text, reply, err)
-                lines:flush()
-                if err then return end
-                if reply then on_result(reply) end
-                Errors.from_compile_output(text, scope)
-            end,
-        })
+        params.position = vim.lsp.util.make_position_params(0, 'utf-32').position
+        Lsp.request(bufnr, 'storm/run', params, function(r)
+            lines:flush()
+            if not r then return end
+            if r.result ~= vim.NIL then
+                Output.echo('=> ' .. r.result)
+            elseif r.error ~= vim.NIL then
+                Output.notify(r.error, vim.log.levels.ERROR)
+            end
+        end, function(chunk) lines:push(chunk) end)
         return
     end
 
-    -- Start first: starting Storm resets the output stream
-    Lsp.start()
-    local output = ''
     local generation = 0
     Lsp.set_output_stream(function(chunk)
         lines:push(chunk)
-        output = output .. chunk
-        -- Check for errors once the output pauses
+        -- The rest of a line, once the output pauses
         generation = generation + 1
         local current = generation
         vim.defer_fn(function()
-            if current ~= generation then return end
-            lines:flush()
-            Errors.from_compile_output(output, scope)
+            if current == generation then lines:flush() end
         end, RUN_QUIET_MS)
     end)
-    Lsp.send(message)
+    Lsp.request(bufnr, 'storm/run', params, function() end)
 end
 
 ---Write modified buffers (with a file) matching `pred`
@@ -178,24 +139,20 @@ function M.write_buffers(pred)
     end
 end
 
----Send a reload request and show its outcome
----@param targets (integer|string)[] file ids, files or directories
----@param scope (integer|string)[] files whose compile errors are replaced
-local function reload(targets, scope)
-    Lsp.capture({ sym 'reload', unpack(targets) }, {
-        on_done = function(text, _, err)
-            if err then return end
-            Output.notify(text, Output.level_of(text))
-            Errors.from_compile_output(text, scope)
-        end,
-    })
+---Reload in Storm and show the outcome
+---@param files string[] files or directories (ending in /); open ones with their text
+---@param scope string[] files whose compile errors are replaced
+local function reload(files, scope)
+    Lsp.request(nil, 'storm/reload', { files = files, scope = scope }, function(r)
+        if r then Output.notify(r.text, r.text:find('error') and vim.log.levels.WARN or vim.log.levels.INFO) end
+    end)
 end
 
----Reload the current (storm-mode) buffer in Storm, with its current content
+---Reload the current buffer in Storm, with its current content
 function M.reload_buffer()
-    local file = current_file()
-    if file == nil then return end
-    reload({ file }, { vim.api.nvim_get_current_buf() })
+    local bufnr = vim.api.nvim_get_current_buf()
+    local name = text_document(bufnr) and file_name(bufnr)
+    if name then reload({ name }, { name }) end
 end
 
 ---Reload the package of the current buffer from disk, writing modified buffers
@@ -214,25 +171,17 @@ function M.reload_package()
     reload({ dir .. '/' }, files)
 end
 
----Reload files: storm-mode buffers with their content, others from disk
+---Reload files: Storm buffers with their content, others from disk
 ---@param files string[] file names (expanded like |expand()|, e.g. `%`)
 function M.reload_files(files)
-    local Buffer = require('storm-mode.buffer')
-    local targets, scope = {}, {}
+    local paths = {}
     for _, file in ipairs(files) do
         local path = vim.fn.fnamemodify(vim.fn.expand(file), ':p')
         local bufnr = vim.fn.bufnr(path)
-        local id = bufnr ~= -1 and Buffer.storm_id(bufnr) or nil
-        if id then
-            table.insert(targets, id)
-            table.insert(scope, bufnr)
-        else
-            if bufnr ~= -1 then M.write_buffers(function(b) return b == bufnr end) end
-            table.insert(targets, path)
-            table.insert(scope, path)
-        end
+        if bufnr ~= -1 and not text_document(bufnr) then M.write_buffers(function(b) return b == bufnr end) end
+        table.insert(paths, path)
     end
-    reload(targets, scope)
+    reload(paths, paths)
 end
 
 return M

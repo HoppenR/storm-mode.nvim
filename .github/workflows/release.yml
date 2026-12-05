@@ -35,7 +35,7 @@ jobs:
       - name: Build
         run: |
           mkdir storm-mode.nvim
-          cp -r plugin lua doc LICENSE README.md storm-mode.nvim/
+          cp -r plugin lsp ftplugin lua doc LICENSE README.md storm-mode.nvim/
           nvim --headless --clean -c 'helptags storm-mode.nvim/doc' -c q
       - name: Check that Neovim loads the plugin and its help from the folder
         run: |

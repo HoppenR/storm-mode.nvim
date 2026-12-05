@@ -1,18 +1,29 @@
 ---@diagnostic disable: duplicate-set-field
 -- Storm for the tests: STORM_COMPILER and STORM_ROOT, or the defaults (see README)
 
-require('storm-mode').setup({
-    compiler = os.getenv('STORM_COMPILER'), -- default: "/usr/bin/storm"
-    root = os.getenv('STORM_ROOT'), -- default: "/usr/lib/storm/"
-})
-
----Matcher for a message with the given header
----@param expected {[1]: storm-mode.sym, ['n']: integer}
----@return fun(actual: storm-mode.lsp.message): boolean
-local function is_messagetype(_, expected)
-    return function(actual) return expected[1] == actual[1] end
+-- busted unloads the modules each spec file loaded. vim.lsp keeps its clients
+-- in its modules: load them here, so that all files share them
+for _, file in ipairs(vim.api.nvim_get_runtime_file('lua/vim/lsp/*.lua', true)) do
+    pcall(require, 'vim.lsp.' .. vim.fn.fnamemodify(file, ':t:r'))
 end
-require('luassert'):register('matcher', 'messagetype', is_messagetype)
+require('vim.lsp')
+
+-- As installed: the runtime files (plugin/, ftplugin/, lsp/) and filetype plugins
+vim.opt.rtp:prepend(vim.fn.getcwd())
+vim.cmd('filetype plugin on')
+vim.cmd('runtime plugin/storm-mode.lua')
+-- Projects only by .storm: this repository's .git would make one of all test
+-- files (and the flake check's copy has none)
+vim.lsp.config('storm', { root_markers = { '.storm' } })
+
+vim.lsp.config('storm', {
+    settings = {
+        storm = {
+            compiler = os.getenv('STORM_COMPILER'), -- default: /usr/bin/storm
+            root = os.getenv('STORM_ROOT'), -- default: /usr/lib/storm/
+        },
+    },
+})
 
 ---Record vim.notify and nvim_echo calls (Storm's output) for assertions.
 ---Usage: `local out = StormTest.record()` ... `out.restore()`
@@ -26,6 +37,10 @@ require('luassert'):register('matcher', 'messagetype', is_messagetype)
 
 ---@diagnostic disable-next-line: lowercase-global
 StormTest = {}
+
+---Change Storm's settings (`settings.storm` of the vim.lsp config)
+---@param settings table
+function StormTest.settings(settings) vim.lsp.config('storm', { settings = { storm = settings } }) end
 
 ---How long tests wait for Storm; waits end once their condition holds
 StormTest.TIMEOUT_MS = 15000
@@ -60,4 +75,87 @@ function StormTest.record()
         return vim.wait(ms or StormTest.TIMEOUT_MS, function() return rec.find(pattern) end, 20)
     end
     return rec
+end
+
+---The buffer's text as vim.lsp sends it
+---@param bufnr integer
+---@return string
+function StormTest.buffer_text(bufnr) return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), '\n') .. '\n' end
+
+---Storm's own text of a Storm buffer, from its `debug` dump: each
+---"Range: (a - b)" line is followed by b - a characters of the text
+---@param bufnr integer
+---@return string?
+function StormTest.storm_text(bufnr)
+    local params = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, kind = 'content' }
+    local result = require('storm-mode.lsp').request_sync(bufnr, 'storm/debug', params, StormTest.TIMEOUT_MS)
+    if not result then return nil end
+    local dump = result.text
+    local parts, pos = {}, 1
+    while true do
+        local _, e, a, b = dump:find('Range: %((%d+) %- (%d+)%)\n', pos)
+        if not e then break end
+        local bytes = vim.str_byteindex(dump:sub(e + 1), 'utf-32', tonumber(b) - tonumber(a), false)
+        table.insert(parts, dump:sub(e + 1, e + bytes))
+        pos = e + 1 + bytes
+    end
+    return table.concat(parts)
+end
+
+---The server's completion items for `text`, typed on a new last line of a
+---Storm buffer (removed again)
+---@param bufnr integer
+---@param text string
+---@return lsp.CompletionItem[]
+function StormTest.completion(bufnr, text)
+    local client = assert(require('storm-mode.lsp').client(bufnr))
+    local last = vim.api.nvim_buf_line_count(bufnr)
+    vim.api.nvim_buf_set_lines(bufnr, last, last, false, { text })
+    local params = {
+        textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+        position = { line = last, character = vim.str_utfindex(text, 'utf-32') },
+    }
+    local res = client:request_sync('textDocument/completion', params, 5000, bufnr)
+    vim.api.nvim_buf_set_lines(bufnr, last, last + 1, false, {})
+    return res and res.result and res.result.items or {}
+end
+
+---The server's result for a `textDocument/…` request at a position of a
+---Storm buffer
+---@param bufnr integer
+---@param method string
+---@param row integer 0-based
+---@param col integer 0-based byte column
+---@return any
+function StormTest.request(bufnr, method, row, col)
+    local client = assert(require('storm-mode.lsp').client(bufnr))
+    local line = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ''
+    local params = {
+        textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+        position = { line = row, character = vim.str_utfindex(line, 'utf-32', col, false) },
+    }
+    local res = client:request_sync(method, params, 5000, bufnr)
+    assert(res and not res.err, vim.inspect(res))
+    return res.result
+end
+
+---Start Storm as users do (vim.lsp.enable), and wait until the open Storm
+---buffers are attached
+function StormTest.start()
+    local Lsp = require('storm-mode.lsp')
+    vim.lsp.enable(Lsp.NAME)
+    vim.wait(StormTest.TIMEOUT_MS, function()
+        for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+            local file = vim.api.nvim_buf_is_loaded(bufnr) and vim.bo[bufnr].buftype == ''
+            if file and Lsp.is_storm_buffer(bufnr) and not Lsp.client(bufnr) then return false end
+        end
+        return true
+    end, 20)
+end
+
+---Stop Storm (vim.lsp.enable(…, false)) and wait until it has exited
+function StormTest.stop()
+    local Lsp = require('storm-mode.lsp')
+    vim.lsp.enable(Lsp.NAME, false)
+    vim.wait(StormTest.TIMEOUT_MS, function() return not Lsp.is_running() end, 20)
 end

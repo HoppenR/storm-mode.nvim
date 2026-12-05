@@ -1,226 +1,67 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Dotted pairs decode to arrays with a `tail` field, e.g. { "a", tail = "b" }
+-- Storm's message format (dotted pairs decode to arrays with a `tail` field)
 local Protocol = require('storm-mode.protocol')
-local sym = require('storm-mode.protocol').sym
-local simple_deserial = { sym 'a', 10, sym 'a', 'b' } ---@type storm-mode.lsp.message
-local simple_serial = string.char(
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x1F,
-    0x1,
-    0x4,
-    0x0,
-    0x0,
-    0x0,
-    0x1,
-    0x0,
-    0x0,
-    0x0,
-    0x1,
-    0x61,
-    0x1,
-    0x2,
-    0x0,
-    0x0,
-    0x0,
-    0xA,
-    0x1,
-    0x5,
-    0x0,
-    0x0,
-    0x0,
-    0x1,
-    0x1,
-    0x3,
-    0x0,
-    0x0,
-    0x0,
-    0x1,
-    0x62,
-    0x0
-)
-local nil_deserial = { sym 'debug', vim.NIL } ---@type storm-mode.lsp.message
-local nil_serial = string.char(
-    0x0,
-    0x0,
-    0x0,
-    0x0,
-    0x12,
-    0x1,
-    0x4,
-    0x0,
-    0x0,
-    0x0,
-    0x1,
-    0x0,
-    0x0,
-    0x0,
-    0x5,
-    0x64,
-    0x65,
-    0x62,
-    0x75,
-    0x67,
-    0x1,
-    0x0,
-    0x0
-)
--- Numbers at byte boundaries
-local largenum_cases = {
-    { 256, { 0x0, 0x0, 0x1, 0x0 } },
-    { 300, { 0x0, 0x0, 0x1, 0x2C } },
-    { 65535, { 0x0, 0x0, 0xFF, 0xFF } },
-    { 65536, { 0x0, 0x1, 0x0, 0x0 } },
-    { 0x19203828, { 0x19, 0x20, 0x38, 0x28 } },
-}
+local sym = Protocol.sym
 
-describe('messaging', function()
-    before_each(function() Protocol.reset() end)
+---Bytes from hex pairs separated by spaces
+local function bytes(hex)
+    return (hex:gsub('(%x%x) ?', function(h) return string.char(tonumber(h, 16)) end))
+end
 
-    it('encodes and decodes a sample message', function()
-        assert.equals(simple_serial, Protocol.enc_message(simple_deserial))
-        local decoded, rest = Protocol.dec_message(simple_serial)
-        assert.are_same(simple_deserial, decoded)
-        assert.equal('', rest, 'consumes the whole message')
-    end)
+-- (a 10 a "b"), declaring the symbol a
+local simple = { sym 'a', 10, sym 'a', 'b' } ---@type storm-mode.sexp.list
+local simple_bytes =
+    bytes('00 00 00 00 1F 01 04 00 00 00 01 00 00 00 01 61 01 02 00 00 00 0A 01 05 00 00 00 01 01 03 00 00 00 01 62 00')
 
-    it('encodes and decodes vim.NIL in a message', function()
-        assert.equals(nil_serial, Protocol.enc_message(nil_deserial))
-        local decoded, rest = Protocol.dec_message(nil_serial)
-        assert.are_same(nil_deserial, decoded)
-        assert.equal('', rest)
-    end)
+describe('messages', function()
+    local codec
+    before_each(function() codec = Protocol.new() end)
 
-    it('roundtrips numbers > 255', function()
-        for _, case in ipairs(largenum_cases) do
-            local n, bytes = case[1], case[2]
-            local msg = { n } ---@type storm-mode.lsp.message
-            local encoded = Protocol.enc_message(msg)
-            local expected_body = string.char(0x1, 0x2, unpack(bytes)) .. string.char(0x0)
-            local expected = string.char(0x0, 0x0, 0x0, 0x0, #expected_body) .. expected_body
-            assert.equals(expected, encoded, 'encode mismatch for ' .. tostring(n))
-            local decoded, rest = Protocol.dec_message(encoded)
-            assert.are_same(msg, decoded, 'decode mismatch for ' .. tostring(n))
-            assert.equals('', rest)
-        end
-    end)
-
-    it('rejects incomplete message', function()
-        local bad_message = simple_serial:sub(1, math.floor(#simple_serial / 2))
-        local decoded, rest = Protocol.dec_message(bad_message)
-        assert.is_nil(decoded, 'should not decode incomplete message')
-        assert.equal(bad_message, rest, 'should return incomplete message')
-    end)
-
-    it('returns UTF-8 and unprocessed data', function()
-        local prepend_str = 'Hello, World!'
-        local decoded, rest = Protocol.dec_message(prepend_str .. simple_serial)
-        assert.is_equal(prepend_str, decoded, 'should return UTF-8 first')
-        assert.is_equal(simple_serial, rest, 'should return unprocessed data')
-    end)
-
-    it('returns trailing data', function()
-        local appended_str = 'Hello, World!'
-        local decoded, rest = Protocol.dec_message(simple_serial .. appended_str)
-        assert.are_same(simple_deserial, decoded)
-        assert.is_equal(rest, appended_str)
-    end)
-
-    it('returns nil on empty data', function()
-        local decoded, rest = Protocol.dec_message('')
-        assert.is_nil(decoded)
-        assert.is_equal(rest, '')
-    end)
-
-    it('roundtrips nested lists and dotted pairs', function()
-        -- Shape of a (documentation ...) reply
-        local msg = {
+    it('are encoded as Storm does, and decoded', function()
+        assert.are.equal(simple_bytes, codec:encode(simple))
+        assert.are.same({ simple, '' }, { Protocol.new():decode(simple_bytes) })
+        -- Numbers past a byte, nil, nested lists and dotted pairs (a documentation reply)
+        local message = {
             sym 'documentation',
             {
                 {
                     'print',
                     { { 's', 'core.Str', 'core.Str', vim.NIL } },
-                    { { '->', 'void', vim.NIL, vim.NIL } },
                     { 'core.lang.Public', tail = 'public' },
-                    'Quick print line function.',
-                    { 'Io.h', 242, 243 },
-                    { { 'Members', { 'core.Str.+', tail = '+(core.Str) [public]' } } },
+                    { 'Io.h', 256, 0x19203828 },
                 },
             },
         }
-        local encoded = Protocol.enc_message(msg)
-        local decoded, rest = Protocol.dec_message(encoded)
-        assert.are.same(msg, decoded)
-        assert.are.equal('', rest)
+        assert.are.same(message, (codec:decode(codec:encode(message))))
     end)
 
-    it('decodes an empty nested list as nil', function()
-        local decoded = Protocol.dec_message(Protocol.enc_message({ sym 'documentation', vim.NIL }))
-        assert.are.same({ sym 'documentation', vim.NIL }, decoded)
-    end)
-
-    it('skips a corrupt message and keeps decoding the next one', function()
-        -- Valid length prefix, invalid tag 0x09 inside the body
-        local corrupt = string.char(0x0, 0x0, 0x0, 0x0, 0x3, 0x1, 0x9, 0x0)
-        local decoded, rest, err = Protocol.dec_message(corrupt .. simple_serial)
-        assert.is_nil(decoded)
-        assert.is_string(err)
-        assert.are.equal(simple_serial, rest)
-        decoded, rest, err = Protocol.dec_message(rest)
-        assert.are.same(simple_deserial, decoded)
-        assert.is_nil(err)
-        assert.are.equal('', rest)
-    end)
-
-    it('reports an unknown symbol id as an error, not a crash', function()
-        local msg = string.char(0x0, 0x0, 0x0, 0x0, 0x7, 0x1, 0x5, 0x0, 0x0, 0x0, 0x63, 0x0)
-        local decoded, rest, err = Protocol.dec_message(msg)
-        assert.is_nil(decoded)
-        assert.matches('unknown symbol', err)
-        assert.are.equal('', rest)
-    end)
-
-    it('waits for a message split across reads', function()
-        local buffer = ''
-        local results = {}
-        for i = 1, #simple_serial do
-            buffer = buffer .. simple_serial:sub(i, i)
-            local decoded, rest = Protocol.dec_message(buffer)
-            buffer = rest
+    it('are told apart from text, also when split across reads', function()
+        assert.are.same({ 'Hello', simple_bytes }, { codec:decode('Hello' .. simple_bytes) })
+        assert.are.same({ simple, ' world' }, { Protocol.new():decode(simple_bytes .. ' world') })
+        local codec2, buffer, results = Protocol.new(), '', {}
+        for i = 1, #simple_bytes do
+            local decoded
+            decoded, buffer = codec2:decode(buffer .. simple_bytes:sub(i, i))
             if decoded then table.insert(results, decoded) end
         end
-        assert.are.same({ simple_deserial }, results)
+        assert.are.same({ simple }, results)
     end)
 
-    it('reuses symbol ids declared by Storm when encoding', function()
+    it('that are corrupt are skipped, with an error', function()
+        -- A valid length, an invalid tag (0x09)
+        local decoded, rest, err = codec:decode(bytes('00 00 00 00 03 01 09 00') .. simple_bytes)
+        assert.are.same({ nil, simple_bytes }, { decoded, rest })
+        assert.is_string(err)
+        _, _, err = Protocol.new():decode(bytes('00 00 00 00 07 01 05 00 00 00 63 00'))
+        assert.matches('unknown symbol', err)
+    end)
+
+    it("use Storm's symbol ids, per connection", function()
         -- Storm declares (color) with id 0x42
-        local from_storm = string.char(
-            0x0,
-            0x0,
-            0x0,
-            0x0,
-            0x10,
-            0x1,
-            0x4,
-            0x0,
-            0x0,
-            0x0,
-            0x42,
-            0x0,
-            0x0,
-            0x0,
-            0x5,
-            0x63,
-            0x6f,
-            0x6c,
-            0x6f,
-            0x72,
-            0x0
-        )
-        assert.are.same({ sym 'color' }, (Protocol.dec_message(from_storm)))
-        local encoded = Protocol.enc_message({ sym 'color' })
-        assert.are.equal(string.char(0x0, 0x0, 0x0, 0x0, 0x7, 0x1, 0x5, 0x0, 0x0, 0x0, 0x42, 0x0), encoded)
+        codec:decode(bytes('00 00 00 00 10 01 04 00 00 00 42 00 00 00 05 63 6F 6C 6F 72 00'))
+        assert.are.equal(bytes('00 00 00 00 07 01 05 00 00 00 42 00'), codec:encode({ sym 'color' }))
+        local other = Protocol.new()
+        local _, _, err = other:decode(codec:encode({ sym 'color' }))
+        assert.matches('unknown symbol id 66', err)
     end)
 end)

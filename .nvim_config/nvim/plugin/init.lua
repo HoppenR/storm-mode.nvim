@@ -1,41 +1,58 @@
 vim.opt.runtimepath:append(vim.env.STORM_MODE_NVIM_HOME)
-StormMode = require('storm-mode')
+vim.cmd.runtime('plugin/storm-mode.lua')
 
-StormMode.setup({
-    compiler = vim.env.STORM_COMPILER,
-    root = vim.env.STORM_ROOT,
-    include = {
-        { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/demo', package = 'demo' },
-        -- { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/names', package = 'names' },
+vim.lsp.config('storm', {
+    settings = {
+        storm = {
+            compiler = vim.env.STORM_COMPILER,
+            root = vim.env.STORM_ROOT,
+            include = {
+                { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/demo', package = 'demo' },
+                { path = vim.env.STORM_MODE_NVIM_HOME .. '/spec/test_data/names', package = 'names' },
+            },
+        },
     },
 })
 
-vim.lsp.enable('lua_ls')
+vim.lsp.enable({ 'lua_ls', 'storm' })
 
 vim.g.maplocalleader = [[\]]
-vim.keymap.set('n', '<localleader>S', '<cmd>Storm global<CR>', { desc = 'Start storm global mode' })
-vim.keymap.set('n', '<localleader>s', '<cmd>Storm start<CR>', { desc = 'Start storm mode' })
 
-vim.api.nvim_create_autocmd('FileType', {
-    pattern = 'storm',
-    group = vim.api.nvim_create_augroup('StormModeDevKeymaps', { clear = true }),
-    callback = function(args)
-        local function map(modes, lhs, plug, desc)
-            vim.keymap.set(modes, lhs, '<Plug>(' .. plug .. ')', { buffer = args.buf, desc = desc })
+local StormModeDevKeymaps = vim.api.nvim_create_augroup('StormModeDevKeymaps', { clear = true })
+vim.api.nvim_create_autocmd('LspAttach', {
+    group = StormModeDevKeymaps,
+    callback = function(ev)
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if not client or client.name ~= 'storm' then return end
+        vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
+        local function map(mode, lhs, cmd)
+            local rhs = (mode == 'x' and ':' or '<Cmd>') .. 'Storm ' .. cmd .. '<CR>'
+            vim.keymap.set(mode, lhs, rhs, { buffer = ev.buf, desc = 'Storm: ' .. cmd })
         end
-        map('n', '<localleader>h', 'storm-doc', 'Storm: documentation (split)')
-        map({ 'n', 'x' }, '<localleader>e', 'storm-eval', 'Storm: evaluate')
-        map('n', '<localleader>i', 'storm-repl', 'Storm: REPL buffer')
-        map('n', '<localleader>r', 'storm-run-cursor', 'Storm: run function at cursor')
-        map('n', '<localleader>R', 'storm-run-all', 'Storm: run all functions')
-        map('n', '<localleader>u', 'storm-reload', 'Storm: reload buffer')
-        map('n', '<localleader>U', 'storm-reload-package', 'Storm: reload package')
-        map('n', '<localleader>q', 'storm-errors', 'Storm: errors in the quickfix list')
-        map('n', '<localleader>dc', 'storm-debug-content', 'Storm: debug content')
-        map('n', '<localleader>dt', 'storm-debug-tree', 'Storm: debug tree')
-        map('n', '<localleader>du', 'storm-debug-recolor', 'Storm: recolor')
-        map('n', '<localleader>dx', 'storm-debug-uncolor', 'Storm: remove colors')
-        map('n', '<localleader>do', 'storm-debug-reopen', 'Storm: re-open buffer')
-        map('n', '<localleader>de', 'storm-debug-error', 'Storm: show first error')
+        map('n', '<localleader>h', 'doc')
+        map('n', '<localleader>e', 'eval')
+        map('x', '<localleader>e', 'eval')
+        map('n', '<localleader>i', 'repl')
+        map('n', '<localleader>r', 'run cursor')
+        map('n', '<localleader>R', 'run')
+        map('n', '<localleader>u', 'reload')
+        map('n', '<localleader>U', 'reload package')
+        map('n', '<localleader>dc', 'debug content')
+        map('n', '<localleader>dt', 'debug tree')
+        map('n', '<localleader>de', 'debug error')
+        vim.keymap.set('n', '<localleader>q', vim.diagnostic.setqflist, { buffer = ev.buf, desc = 'Storm: errors' })
+    end,
+})
+
+vim.api.nvim_create_autocmd('LspDetach', {
+    group = StormModeDevKeymaps,
+    callback = function(ev)
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if not client or client.name ~= 'storm' then return end
+        for _, mode in ipairs({ 'n', 'x' }) do
+            for _, m in ipairs(vim.api.nvim_buf_get_keymap(ev.buf, mode)) do
+                if (m.desc or ''):find('^Storm: ') then vim.keymap.del(mode, m.lhs, { buffer = ev.buf }) end
+            end
+        end
     end,
 })

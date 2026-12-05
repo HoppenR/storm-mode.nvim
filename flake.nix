@@ -30,6 +30,8 @@
             fileset = fs.unions [
               ./lua
               ./plugin
+              ./lsp
+              ./ftplugin
               ./doc
               ./README.md
               ./LICENSE
@@ -50,7 +52,7 @@
           src = pluginSrc;
 
           postPatch = /* bash */ ''
-            substituteInPlace lua/storm-mode/config.lua \
+            substituteInPlace lsp/storm.lua \
               --replace-fail "compiler = '/usr/bin/storm'" "compiler = '${lib.getExe storm-lang}'" \
               --replace-fail "root = '/usr/lib/storm/'" "root = '${storm-lang}/lib/storm/'"
           '';
@@ -65,9 +67,8 @@
           checkPhase = /* bash */ ''
             runHook preCheck
             export HOME=$(mktemp -d)
-            cp -r ${testSrc}/spec ${testSrc}/.busted .
-            # tests may write test data (:Storm reload package)
-            chmod -R u+w spec
+            # Writable: :Storm reload package writes the test package (spec/test_data/demo)
+            cp -r --no-preserve=mode ${testSrc}/spec ${testSrc}/.busted .
             busted
             rm -rf spec .busted
             runHook postCheck
@@ -89,6 +90,8 @@
               fileset = pkgs.lib.fileset.unions [
                 ./lua
                 ./plugin
+                ./lsp
+                ./ftplugin
                 ./spec
                 ./.luarc.json
                 ./.stylua.toml
@@ -99,7 +102,7 @@
           }
           /* bash */ ''
             cd $src
-            stylua --check lua plugin spec
+            stylua --check lua plugin lsp ftplugin spec
             export HOME=$(mktemp -d)
             lua-language-server --check . --checklevel=Warning --logpath=$HOME --check_out_path=$HOME/check.json
             touch $out
@@ -134,7 +137,7 @@
             name = "stylua-format";
             runtimeInputs = [ pkgs.stylua ];
             text = /* bash */ ''
-              if [ "$#" -eq 0 ] || [ "$*" = "." ]; then set -- lua plugin spec; fi
+              if [ "$#" -eq 0 ] || [ "$*" = "." ]; then set -- lua plugin lsp ftplugin spec; fi
               stylua "$@"
             '';
           };

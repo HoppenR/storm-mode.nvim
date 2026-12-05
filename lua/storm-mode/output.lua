@@ -1,22 +1,6 @@
 -- Showing Storm's output with `nvim_echo` and `vim.notify`
 local M = {}
 
----Milliseconds between attempts to run something blocked by textlock
-local RETRY_MS = 20
-
----@param err any
----@return boolean
-local function is_textlock(err) return tostring(err):find('E565', 1, true) ~= nil end
-
----Run `fn` now, or once text is no longer locked (E565)
----@param fn fun()
-function M.when_unlocked(fn)
-    local ok, err = pcall(fn)
-    if ok then return end
-    if not is_textlock(err) then error(err, 0) end
-    vim.defer_fn(function() M.when_unlocked(fn) end, RETRY_MS)
-end
-
 ---Strip trailing newlines and normalize line endings
 ---@param text string
 ---@return string
@@ -43,24 +27,6 @@ function M.notify(text, level)
     text = M.trim(text)
     if text:match('^%s*$') then return end
     vim.notify('Storm: ' .. text, level or vim.log.levels.INFO)
-end
-
----Notification level for a piece of Storm output
----@param text string
----@return integer
-function M.level_of(text)
-    if text:find('While processing', 1, true) or text:find('[%a ]+ error:') then return vim.log.levels.ERROR end
-    if text:lower():find('warning', 1, true) then return vim.log.levels.WARN end
-    return vim.log.levels.INFO
-end
-
----A notification per line
----@param text string
----@param level? integer the same level for every line, instead of one per line
-function M.notify_lines(text, level)
-    for line in M.trim(text):gmatch('[^\n]+') do
-        M.notify(line, level or M.level_of(line))
-    end
 end
 
 ---Milliseconds within which streamed lines are shown together

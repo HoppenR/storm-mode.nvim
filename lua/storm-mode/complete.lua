@@ -1,21 +1,14 @@
--- Name completion: a 'complete' source for <C-n>, <C-p> and 'autocomplete'
+-- Name completion: the items the server offers (textDocument/completion), the
+-- REPL buffer's 'omnifunc', and completion of names for `:Storm doc`
 local M = {}
 
-local Config = require('storm-mode.config')
-local Lsp = require('storm-mode.lsp')
-local sym = require('storm-mode.protocol').sym
-
----Milliseconds to wait for Storm
+---Milliseconds to wait for Storm's names
 local TIMEOUT_MS = 2000
----For the 'complete' source: don't hold up typing
-local SOURCE_TIMEOUT_MS = 200
 
----The 'complete' entry storm-mode adds to its buffers
-M.SOURCE = "Fv:lua.require'storm-mode.complete'.source"
 ---Characters of a name
 ---@param bufnr integer
 ---@return string
-local function name_char(bufnr) return require('storm-mode.names').basic_storm(bufnr) and '[%w_.:]' or '[%w_.]' end
+function M.name_char(bufnr) return require('storm-mode.names').basic_storm(bufnr) and '[%w_.:]' or '[%w_.]' end
 
 ---Context for name queries: the directory (package) of the buffer's file
 ---@param bufnr? integer
@@ -28,24 +21,6 @@ function M.context(bufnr)
     local name = vim.api.nvim_buf_get_name(bufnr)
     if name ~= '' and not name:match('^%a[%w+.-]*://') then return vim.fn.fnamemodify(name, ':p:h') end
     return vim.fn.getcwd()
-end
-
----Names that Storm suggests for `query`
----@param query string
----@param context? string defaults to M.context()
----@param timeout_ms? integer
----@return string[]
-function M.names(query, context, timeout_ms)
-    context = context or M.context()
-    local reply = Lsp.request_sync({ sym 'complete-name', query, context }, timeout_ms or TIMEOUT_MS)
-    local names = {}
-    for _, name in ipairs(reply or {}) do
-        -- NOTE(workaround): Storm also lists anonymous names (`@ 0`, e.g. grammar
-        -- productions without a name), which can't be typed
-        if type(name) == 'string' and not name:match('^[^(]*'):find('@ %d') then table.insert(names, name) end
-    end
-    table.sort(names)
-    return names
 end
 
 ---Byte range of the name around column `col` (0-based) in `line`
@@ -66,14 +41,23 @@ local function name_range(line, col, char)
     return s, e
 end
 
----The name under the cursor, including dots (`core.Str`)
+---The name at byte column `col` (0-based) of `line`, including dots, in
+---Storm's notation (`core.Str`)
+---@param line string
+---@param col integer
+---@param bufnr integer the buffer, for its notation
 ---@return string?
-function M.name_at_cursor()
-    local line = vim.api.nvim_get_current_line()
-    local s, e = name_range(line, vim.api.nvim_win_get_cursor(0)[2], name_char(vim.api.nvim_get_current_buf()))
+function M.name_at(line, col, bufnr)
+    local s, e = name_range(line, col, M.name_char(bufnr))
     if s == nil then return nil end
     local name = line:sub(s, e):gsub('^[.:]+', ''):gsub('[.:]+$', '')
     return name ~= '' and require('storm-mode.names').to_storm(name) or nil
+end
+
+---The name under the cursor (for `:Storm doc`)
+---@return string?
+function M.name_at_cursor()
+    return M.name_at(vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[2], vim.api.nvim_get_current_buf())
 end
 
 ---The last part of a name, as shown in the menu: `toS` for `myVar.toS`
@@ -81,89 +65,82 @@ end
 ---@return string
 local function short(name) return (name:gsub('^[^(]*[.:]', '')) end
 
----Completion items for `base`, one per name, with the overloads in `info`
----@param base string
----@param bufnr integer
----@param timeout_ms? integer
----@return table[]
-function M.items(base, bufnr, timeout_ms)
-    local items, by_word = {}, {}
-    for _, full in ipairs(require('storm-mode.names').complete(base, bufnr, timeout_ms)) do
+---A name to offer, with its overloads
+---@class storm-mode.complete.choice
+---@field word string what to insert
+---@field label string what the menu shows
+---@field signatures string[]
+---@field fn boolean? a function (Storm lists parameters, if any)
+---@field params boolean? the function takes parameters
+
+---The names to offer for Storm's suggestions: one per name, overloads together
+---@param names string[] from Names.complete
+---@return storm-mode.complete.choice[]
+function M.choices(names)
+    local choices, by_word = {}, {}
+    for _, full in ipairs(names) do
         local word = full:match('^[^(]*')
-        local item = by_word[word]
-        if item == nil then
-            item = { word = word, abbr = short(full), menu = '[Storm]', signatures = {}, user_data = { storm = {} } }
-            by_word[word] = item
-            table.insert(items, item)
+        local choice = by_word[word]
+        if choice == nil then
+            choice = { word = word, label = short(full), signatures = {} }
+            by_word[word] = choice
+            table.insert(choices, choice)
         end
-        table.insert(item.signatures, full)
-        -- Storm lists parameters only if there are any
+        table.insert(choice.signatures, full)
         local params = full:match('%((.*)%)$')
         if params then
-            local storm = item.user_data.storm
-            item.kind = 'f'
-            storm.params = (storm.params == nil or storm.params) and params ~= ''
-            storm.fn = true
+            choice.fn = true
+            choice.params = (choice.params == nil or choice.params) and params ~= ''
         end
     end
-    for _, item in ipairs(items) do
-        if #item.signatures > 1 then item.abbr = short(item.word) .. '(…)' end
-        item.info = table.concat(item.signatures, '\n')
-        item.signatures = nil
+    for _, choice in ipairs(choices) do
+        if #choice.signatures > 1 then choice.label = short(choice.word) .. '(…)' end
     end
-    return items
+    return choices
 end
 
----Start column of the name before the cursor, and the cursor column
----@return integer start
----@return integer col
-local function name_start()
-    local line = vim.api.nvim_get_current_line()
-    local col = vim.api.nvim_win_get_cursor(0)[2] -- cursor is after the text
-    local start = col
-    local char = name_char(vim.api.nvim_get_current_buf())
-    while start > 0 and line:sub(start, start):match(char) do
-        start = start - 1
-    end
-    return start, col
+---A choice as an LSP completion item replacing `range`. Functions are
+---snippets: `f($0)` with parameters, `f()$0` without.
+---@param choice storm-mode.complete.choice
+---@param range lsp.Range
+---@return lsp.CompletionItem
+function M.item(choice, range)
+    local text = choice.word
+    if choice.fn then text = text .. (choice.params and '($0)' or '()$0') end
+    return {
+        label = choice.label,
+        labelDetails = { description = '[Storm]' },
+        -- Matched against all that `range` replaces (`u.to`), not just the label
+        filterText = choice.word,
+        kind = choice.fn and vim.lsp.protocol.CompletionItemKind.Function or nil,
+        documentation = { kind = 'plaintext', value = table.concat(choice.signatures, '\n') },
+        insertTextFormat = choice.fn and vim.lsp.protocol.InsertTextFormat.Snippet or nil,
+        textEdit = { range = range, newText = text },
+    }
 end
 
----The 'complete' source (M.SOURCE)
+---'omnifunc' of the REPL buffer, which isn't attached to Storm's client
 ---@param findstart integer
 ---@param base string
 ---@return integer|table[]
-function M.source(findstart, base)
+function M.omnifunc(findstart, base)
+    local bufnr = vim.api.nvim_get_current_buf()
     if findstart == 1 then
-        local start, col = name_start()
-        if col - start < Config.autocomplete_min_chars then
-            return -3 -- too short: cancel silently
+        local line = vim.api.nvim_get_current_line()
+        local start, char = vim.api.nvim_win_get_cursor(0)[2], M.name_char(bufnr)
+        while start > 0 and line:sub(start, start):match(char) do
+            start = start - 1
         end
         return start
     end
-    return M.items(base, vim.api.nvim_get_current_buf(), SOURCE_TIMEOUT_MS)
-end
-
----CompleteDone: accepting a function with <C-y> adds `()`
----@param item? table the completed item (default |v:completed_item|)
----@param reason? string why completion ended (default `v:event.reason`)
-function M.on_complete_done(item, reason)
-    item = item or vim.v.completed_item
-    reason = reason or vim.v.event.reason
-    local data = item.user_data
-    if reason ~= 'accept' or type(data) ~= 'table' or type(data.storm) ~= 'table' then return end
-    local bufnr = vim.api.nvim_get_current_buf()
-    local params = data.storm.params
-    if not data.storm.fn then
-        -- A function without parameters completes like any name: ask
-        local Names = require('storm-mode.names')
-        local docs = Names.lookup(item.word, bufnr)
-        if not vim.iter(docs):any(Names.is_function) then return end
-        params = false
-    end
-    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
-    if vim.api.nvim_get_current_line():sub(col + 1, col + 1) == '(' then return end -- already called
-    vim.api.nvim_buf_set_text(bufnr, row - 1, col, row - 1, col, { '()' })
-    vim.api.nvim_win_set_cursor(0, { row, col + (params and 1 or 2) })
+    local params = { query = base, scope = require('storm-mode.names').scope(bufnr) }
+    local names = require('storm-mode.lsp').request_sync(bufnr, 'storm/complete', params, TIMEOUT_MS) or {}
+    return vim.tbl_map(
+        function(c)
+            return { word = c.word, abbr = c.label, kind = c.fn and 'f' or nil, info = table.concat(c.signatures, '\n') }
+        end,
+        M.choices(names)
+    )
 end
 
 ---Completion for `:Storm doc {name}`: names can contain spaces, so only the
@@ -174,7 +151,8 @@ end
 function M.complete_cmdline(arg_lead, full_lead)
     local result = {}
     local skip = #full_lead - #arg_lead
-    for _, name in ipairs(M.names(full_lead)) do
+    local params = { query = full_lead, scope = require('storm-mode.names').scope(vim.api.nvim_get_current_buf()) }
+    for _, name in ipairs(require('storm-mode.lsp').request_sync(nil, 'storm/complete', params, TIMEOUT_MS) or {}) do
         if vim.startswith(name, full_lead) then table.insert(result, name:sub(skip + 1)) end
     end
     return result

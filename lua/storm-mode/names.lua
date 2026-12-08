@@ -142,6 +142,10 @@ end
 ---@return any[]? docs nil on error
 ---@return string? err
 function M.documentation(name, context, ask)
+    -- NOTE(workaround): Storm's completion writes reference parameters as `T&`,
+    -- which its `documentation` can't parse (it replies nothing); without the
+    -- `&` it finds them. Operators like `&=` keep theirs.
+    name = name:gsub('&([,)])', '%1')
     local reply, err = ask({ sym 'documentation', name, context })
     if reply == nil then return nil, err end
     local docs = reply[1]

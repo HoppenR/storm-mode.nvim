@@ -91,6 +91,25 @@ describe('names', function()
         assert.are.same({ 'print', 'print(core.Str)' }, looked_up, 'only exact matches, not printAll')
     end)
 
+    it('looks up reference parameters without their & (Storm completes them with it)', function()
+        local ask, _, looked_up = storm(
+            function(query) return query == 'toS' and { 'toS(core.lang.Value&)' } or {} end,
+            function(name)
+                if name == 'toS(core.lang.Value)' then return { { 'toS', {}, {}, 'public', '', vim.NIL, {} } } end
+                return {}
+            end
+        )
+        assert.are.equal(1, #Names.docs('toS', { context = '/ctx', prefixes = {} }, ask))
+        Names.documentation('-=(core.Duration&, core.Duration)', '/ctx', ask)
+        Names.documentation('&=(core.Int&, core.Int)', '/ctx', ask)
+        assert.are.same({
+            'toS',
+            'toS(core.lang.Value)',
+            '-=(core.Duration, core.Duration)',
+            '&=(core.Int, core.Int)', -- an operator keeps its &
+        }, looked_up)
+    end)
+
     it('merges the documentation found with each used package', function()
         local ask = storm(nil, function(name)
             if name == 'Url' or name == 'core.io.Url' then return { { name, {}, {}, 'public', '', vim.NIL, {} } } end

@@ -49,7 +49,8 @@ describe('go to definition', function()
     end)
 
     it("<C-]> goes to the definition through Neovim's tagfunc, and the tag stack goes back", function()
-        assert.are.equal('v:lua.vim.lsp.tagfunc', vim.bo[main].tagfunc)
+        local expected = vim.fn.has('nvim-0.13') == 1 and vim.lsp.tagfunc or 'v:lua.vim.lsp.tagfunc'
+        assert.are.equal(expected, vim.bo[main].tagfunc)
         vim.api.nvim_win_set_cursor(0, { 5, 2 })
         vim.cmd('execute "normal \\<C-]>"')
         assert.are.same({ 12, 0 }, cursor())

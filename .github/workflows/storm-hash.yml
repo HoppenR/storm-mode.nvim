@@ -7,15 +7,19 @@ on:
       - "renovate/storm-lang-*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   hash:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
         with:
-          token: ${{ secrets.BOT_PAT }}
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
       - name: Prefetch the Storm source
         shell: nix shell nixpkgs#nix-prefetch-git nixpkgs#jq nixpkgs#perl --command bash -euo pipefail {0}
@@ -27,9 +31,26 @@ jobs:
           perl -0pi -e "s|(url = \"\Q$url\E\";.*?hash = \")[^\"]*|\${1}$hash|s" nix/storm.nix
           echo "Storm $rev: $hash"
       - name: Commit the hash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          if git diff --quiet; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -am 'chore(deps): update storm-lang source hash'
-          git push
+          if git diff --quiet nix/storm.nix; then exit 0; fi
+
+          gh api graphql \
+            -f repo="$GITHUB_REPOSITORY" \
+            -f branch="$GITHUB_REF_NAME" \
+            -f headOid="$(git rev-parse HEAD)" \
+            -f contents="$(base64 -w0 nix/storm.nix)" \
+            -f query='
+              mutation($repo: String!, $branch: String!, $headOid: GitObjectID!, $contents: Base64String!) {
+                createCommitOnBranch(input: {
+                  branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                  expectedHeadOid: $headOid,
+                  message: { headline: "chore(deps): update storm-lang source hash" },
+                  fileChanges: {
+                    additions: [{ path: "nix/storm.nix", contents: $contents }]
+                  }
+                }) {
+                  commit { url }
+                }
+              }'

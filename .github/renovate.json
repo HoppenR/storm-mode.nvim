@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
+  "gitIgnoredAuthors": ["363451012+storm-mode-nvim-bot[bot]@users.noreply.github.com"],
   "nix": {
     "enabled": true
   },

@@ -27,7 +27,7 @@ stdenv.mkDerivation (finalAttrs: {
     url = "git://storm-lang.org/storm.git";
     rev = "56175e335595a3f7666addc1792827e844e40029";
     fetchSubmodules = true;
-    hash = "sha256-cGXHFhSN2k30AUQIYVitukeNabxJY8/3H4iKMa/j4hc=";
+    hash = "sha256-FyMXUwY6WMh/jrVmXcgMTQbt/5VYqZCBaOm4/T4Jq4Y=";
   };
 
   strictDeps = true;

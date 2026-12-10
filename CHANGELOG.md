@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.0.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.2.0...v4.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* start Storm with vim.lsp.enable('storm') or :lsp enable storm. :Storm start, close, quit, restart, global and errors, the <Plug> mappings, the StormStarted/StormStopped events, status(), and the highlights, diagnostics, indent_width and autocomplete_min_chars options are gone. .bs files get the filetype basicstorm. Keymaps go in an LspAttach autocommand (:help storm-mode.mappings). Configuration has been removed from a `setup()` call, in favor of `vim.lsp.config`.
+
+### Features
+
+* run Storm as a vim.lsp language server ([4c872fe](https://github.com/HoppenR/storm-mode.nvim/commit/4c872fed75d8f50821816a6820004de4d832654f))
+
+
+### Bug Fixes
+
+* **names:** look up reference parameters without their & ([368b227](https://github.com/HoppenR/storm-mode.nvim/commit/368b22719267934c6af8f355522adce846038618))
+
 ## [3.2.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.1.0...v3.2.0) (2026-12-05)
 
 

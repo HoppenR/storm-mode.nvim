@@ -29,7 +29,8 @@ Storm's languages:
 
 ## - Installation - :package:
 
-Use your favorite method of installation.
+Install it with one of these, then enable it with `vim.lsp.enable('storm')`
+(see Usage below).
 
 <details open>
 <summary>vim.pack</summary>
@@ -66,7 +67,7 @@ vim.opt.packpath:prepend(vim.fn.expand('~/.local/share/lux/tree/jit/site'))
 <summary>Lazy.nvim</summary>
 
 ```lua
-return { 'HoppenR/storm-mode.nvim' }
+return { 'HoppenR/storm-mode.nvim', lazy = false }
 ```
 
 </details>
@@ -74,7 +75,8 @@ return { 'HoppenR/storm-mode.nvim' }
 <details>
 <summary>Nix (Home Manager)</summary>
 
-The flake's package defaults to the Storm it builds, so no setup is needed:
+The flake's package defaults to the Storm it builds, so the `compiler` and
+`root` settings aren't needed:
 
 ```nix
 # inputs.storm-mode-nvim.url = "github:HoppenR/storm-mode.nvim";

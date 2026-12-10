@@ -3,7 +3,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
-      "extra-files": ["flake.nix"]
+      "extra-files": ["flake.nix", "lua/storm-mode/server.lua"]
     }
   }
 }

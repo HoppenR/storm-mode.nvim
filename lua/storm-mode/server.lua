@@ -5,6 +5,8 @@ local Document = require('storm-mode.document')
 local Protocol = require('storm-mode.protocol')
 local sym = Protocol.sym
 
+M.VERSION = '4.0.0' -- x-release-please-version
+
 ---Notifications to the client: `storm/output` `{ text, token? }`, text Storm
 ---printed for the request with `token`, or for the code `run` started. The
 ---rest of what Storm prints goes to `window/logMessage`, its errors and
@@ -356,7 +358,7 @@ function M.cmd(argv)
         local requests = {
             initialize = function(_, reply)
                 reply(nil, {
-                    serverInfo = { name = 'storm' },
+                    serverInfo = { name = 'storm', version = M.VERSION },
                     capabilities = {
                         positionEncoding = 'utf-32',
                         -- Full: vim.lsp's incremental changes are wrong in Neovim 0.12 (J over a

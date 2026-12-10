@@ -1,4 +1,4 @@
-vim.opt.runtimepath:append(vim.env.STORM_MODE_NVIM_HOME)
+vim.opt.runtimepath:prepend(vim.env.STORM_MODE_NVIM_HOME)
 vim.cmd.runtime('plugin/storm-mode.lua')
 
 vim.lsp.config('storm', {

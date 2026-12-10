@@ -13,6 +13,10 @@ describe('go to definition', function()
     local main, out
 
     local function cursor() return vim.api.nvim_win_get_cursor(0) end
+    ---Storm 0.9 points at the name of a definition, older Storms at its line
+    ---@param col integer where Storm put it (0-based)
+    ---@param name_col integer the column of the name
+    local function at_definition(col, name_col) return col == 0 or col == name_col end
     local function file() return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t') end
     ---Definitions of the name on column `col` of line `row` (1-based)
     local function definition(row, col) return StormTest.request(main, 'textDocument/definition', row - 1, col) end
@@ -45,7 +49,8 @@ describe('go to definition', function()
         local locations = definition(5, 2)
         assert.are.equal(1, #locations)
         assert.are.equal(vim.uri_from_bufnr(main), locations[1].uri)
-        assert.are.same({ line = 11, character = 0 }, locations[1].range.start)
+        assert.are.equal(11, locations[1].range.start.line)
+        assert.is_true(at_definition(locations[1].range.start.character, 5), 'greetAll')
     end)
 
     it("<C-]> goes to the definition through Neovim's tagfunc, and the tag stack goes back", function()
@@ -53,7 +58,8 @@ describe('go to definition', function()
         assert.are.equal(expected, vim.bo[main].tagfunc)
         vim.api.nvim_win_set_cursor(0, { 5, 2 })
         vim.cmd('execute "normal \\<C-]>"')
-        assert.are.same({ 12, 0 }, cursor())
+        assert.are.equal(12, cursor()[1])
+        assert.is_true(at_definition(cursor()[2], 5), 'greetAll')
         vim.cmd('pop')
         assert.are.same({ 5, 2 }, cursor())
     end)
@@ -62,7 +68,8 @@ describe('go to definition', function()
         vim.api.nvim_win_set_cursor(0, { 7, 9 })
         vim.cmd('execute "normal \\<C-]>"')
         assert.are.equal('tools.bs', file())
-        assert.are.same({ 1, 0 }, cursor())
+        assert.are.equal(1, cursor()[1])
+        assert.is_true(at_definition(cursor()[2], 4), 'shout')
         vim.cmd('pop')
         assert.are.equal('main.bs', file())
     end)

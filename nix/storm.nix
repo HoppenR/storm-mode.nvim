@@ -21,11 +21,11 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "storm-lang";
-  version = "0.8.3";
+  version = "0.9.0";
 
   src = fetchgit {
     url = "git://storm-lang.org/storm.git";
-    rev = "04500f95c2382fe7ae3c92f7ef061c5c2cdf3070";
+    rev = "56175e335595a3f7666addc1792827e844e40029";
     fetchSubmodules = true;
     hash = "sha256-cGXHFhSN2k30AUQIYVitukeNabxJY8/3H4iKMa/j4hc=";
   };

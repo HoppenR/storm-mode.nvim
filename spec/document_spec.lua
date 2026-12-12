@@ -85,6 +85,15 @@ describe('document colors', function()
         assert.is_false(doc:up_to_date(), 'Storm has not colored the change yet')
     end)
 
+    it("a deletion inside a token keeps its color (Storm sends none if its kind didn't change)", function()
+        doc:color(0, 0, SOURCE_COLORS)
+        local before = tokens(doc)[2] -- addTwoNumbers
+        set_line(doc, 0, 'Int addNumbers(Int lhs, Int rhs) {')
+        assert.are.same({ before[1], before[2], before[3] - 3, before[4] }, tokens(doc)[2], 'one token, shorter')
+        set_line(doc, 0, 'Int addXNumbers(Int lhs, Int rhs) {')
+        assert.are.same({ 0, 4, 3, before[4] }, tokens(doc)[2], 'typed text: uncolored until Storm colors it')
+    end)
+
     it('takes later color messages for the same edit', function()
         -- Storm first sends an uncolored update, then the real colors
         doc:color(0, 0, { { 62, vim.NIL } })

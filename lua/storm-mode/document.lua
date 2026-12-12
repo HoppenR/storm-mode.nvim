@@ -170,14 +170,16 @@ function Document:change(new_text)
         self.pending = { from, new_to }
     end
 
-    -- Colors before the change stay, after it move; colors it touches go until
-    -- Storm colors the text again. Text typed next to a token isn't colored.
+    -- Characters keep their colors (after the change they move); new ones have
+    -- none until Storm colors them. Storm sends no colors for a deletion that
+    -- leaves a token's kind as it was, e.g. in a comment.
     local kept = {}
     for _, s in ipairs(self.spans) do
-        if s[2] <= from then
-            table.insert(kept, s)
-        elseif s[1] >= to then
-            table.insert(kept, { s[1] + delta, s[2] + delta, s[3] })
+        if s[1] < from and s[2] > to and new_to == from then
+            table.insert(kept, { s[1], s[2] + delta, s[3] }) -- a deletion inside it
+        else
+            if s[1] < from then table.insert(kept, { s[1], math.min(s[2], from), s[3] }) end
+            if s[2] > to then table.insert(kept, { math.max(s[1], to) + delta, s[2] + delta, s[3] }) end
         end
     end
     self.spans = kept

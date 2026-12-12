@@ -306,24 +306,37 @@ function M.cmd(argv)
 
         ---@type table<thread, fun(...)>
         local resumers = setmetatable({}, { __mode = 'k' })
+        ---The request each handler answers
+        ---@type table<thread, integer>
+        local request_of = setmetatable({}, { __mode = 'k' })
+        ---The requests not answered yet: true once vim.lsp cancelled them
+        ---@type table<integer, boolean>
+        local cancelled = {}
+        local CANCELLED = {} -- raised by `ask` in a cancelled handler
 
         ---Run a request handler in a coroutine, so that it can wait for Storm
         ---with `ask`. An error becomes the reply.
         ---@param handler fun(params: table, reply: fun(err?: table, result?: any))
-        local function run(handler, params, reply)
+        ---@param id integer the request's
+        local function run(handler, params, reply, id)
             local co = coroutine.create(handler)
             local function resume(...)
                 local ok, err = coroutine.resume(co, ...)
-                if not ok then reply({ code = -32603, message = debug.traceback(co, tostring(err)) }) end
+                if ok then return end
+                if err == CANCELLED then return reply({ code = -32800, message = 'cancelled' }) end
+                reply({ code = -32603, message = debug.traceback(co, tostring(err)) })
             end
-            resumers[co] = resume
+            resumers[co], request_of[co] = resume, id
             resume(params, reply)
         end
 
         ---Send a message to Storm and wait for its reply, in a handler (see run)
         ---@type storm-mode.names.ask
         local function ask(message)
-            send(message, resumers[assert(coroutine.running())])
+            local co = assert(coroutine.running())
+            -- A message sent can't be taken back, but a cancelled handler sends no more
+            if cancelled[request_of[co]] then error(CANCELLED, 0) end
+            send(message, resumers[co])
             return coroutine.yield()
         end
 
@@ -587,6 +600,9 @@ function M.cmd(argv)
 
         ---@type table<string, fun(params: table)>
         local notifications = {
+            ['$/cancelRequest'] = function(params)
+                if cancelled[params.id] ~= nil then cancelled[params.id] = true end
+            end,
             ['storm/point'] = function(params)
                 local doc, id = document(params)
                 if doc then send({ sym 'point', id, (doc:offset(params.position)) }) end
@@ -623,11 +639,15 @@ function M.cmd(argv)
                 -- Answer later: the client records the request after this returns.
                 -- But send to Storm now, in order with notifications.
                 local function reply(err, result)
+                    cancelled[id] = nil
+                    -- vim.lsp's RPC client drops these (rpc.lua): they aren't errors to show
+                    if err and err.code == -32800 then return end
                     if exiting then return callback(err, result, id) end
                     vim.schedule(function() callback(err, result, id) end)
                 end
                 if handler then
-                    run(handler, params, reply)
+                    cancelled[id] = false
+                    run(handler, params, reply, id)
                 else
                     reply({ code = -32601, message = 'storm-mode: unknown method ' .. method })
                 end

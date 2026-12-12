@@ -3,6 +3,7 @@
 -- items for functions
 local Complete = require('storm-mode.complete')
 local Lsp = require('storm-mode.lsp')
+local sym = require('storm-mode.protocol').sym
 
 describe('name completion', function()
     local bufnr
@@ -62,6 +63,27 @@ describe('name completion', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'use core:io;', '' })
         local names = Complete.complete_cmdline('Ur', 'Ur')
         assert.is_true(vim.tbl_contains(names, 'Url'), vim.inspect(names))
+    end)
+
+    it('stops asking Storm for a completion vim.lsp cancelled (as it does while typing)', function()
+        -- Completing Ur asks Storm once, then once per used package
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'use core:io;', 'use core:lang;', 'use lang:bs;', 'Ur' })
+        local Server = require('storm-mode.server')
+        local asked = 0
+        Server.trace = function(message)
+            if message[1] == sym 'complete-name' then asked = asked + 1 end
+        end
+        finally(function() Server.trace = nil end)
+        local client = Lsp.client(bufnr)
+        local params = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, position = { line = 3, character = 2 } }
+        local _, id = client:request('textDocument/completion', params, function() end, bufnr)
+        client:cancel_request(id)
+        -- Storm answers in order: after a later request, the completion was resumed
+        StormTest.storm_text(bufnr)
+        assert.are.equal(1, asked, 'only what it had sent before the cancellation')
+        asked = 0
+        StormTest.completion(bufnr, 'Ur')
+        assert.are.equal(4, asked, 'uncancelled: once, and once per used package')
     end)
 
     it('finds the name under the cursor including dots', function()

@@ -98,3 +98,61 @@ describe('project roots', function()
         end)
     end)
 end)
+
+describe('a package Storm cannot parse', function()
+    local function wait(cond) return vim.wait(StormTest.TIMEOUT_MS, cond, 20) end
+    local function colored(bufnr) return #(vim.lsp.semantic_tokens.get_at_pos(bufnr, 0, 1) or {}) > 0 end
+    ---The messages of the diagnostics of the file `name`
+    local function diagnostics(name)
+        local out = {}
+        for _, d in ipairs(vim.diagnostic.get()) do
+            if vim.fs.basename(vim.api.nvim_buf_get_name(d.bufnr)) == name then table.insert(out, d.message) end
+        end
+        return out
+    end
+    local bufnr, out
+
+    after_each(function()
+        out.restore()
+        StormTest.stop()
+        vim.cmd('silent! %bwipeout!')
+    end)
+
+    it('says why Storm cannot open a file, and opens it after a reload that fixes it', function()
+        local dir = project('broken', {}, {
+            ['main.bs'] = { 'Int answer() {', '    42;', '}' },
+            ['bad.bs'] = { 'void broken( {', '}' },
+        })
+        out = StormTest.record()
+        vim.cmd.edit(vim.fs.joinpath(dir, 'main.bs'))
+        bufnr = vim.api.nvim_get_current_buf()
+        StormTest.start()
+        assert.is_true(out.wait_for("Storm couldn't open main%.bs: bad%.bs:1: Syntax error"), out.text())
+        assert.is_true(wait(function() return #diagnostics('bad.bs') == 1 end), 'a diagnostic where the error is')
+        assert.is_false(colored(bufnr))
+        vim.fn.writefile({ 'void broken() {', '}' }, vim.fs.joinpath(dir, 'bad.bs'))
+        vim.cmd('Storm reload package')
+        assert.is_true(wait(function() return colored(bufnr) end), 'Storm has the file now')
+        assert.are.equal(StormTest.buffer_text(bufnr), StormTest.storm_text(bufnr))
+        assert.are.same({}, diagnostics('bad.bs'))
+    end)
+
+    it('shows the syntax errors a changed grammar gives an open file, after a reload', function()
+        local function grammar(token)
+            return { 'use lang.bs;', 'optional delimiter = SDelimiter;', 'SExpr : SExpr(block), "' .. token .. '";' }
+        end
+        local dir = project('grammar', {}, {
+            ['syntax.bnf'] = grammar('%%'),
+            ['main.bs'] = { 'Int answer() {', '    1 %%;', '}' },
+        })
+        out = StormTest.record()
+        vim.cmd.edit(vim.fs.joinpath(dir, 'main.bs'))
+        bufnr = vim.api.nvim_get_current_buf()
+        StormTest.start()
+        assert.is_true(wait(function() return colored(bufnr) end))
+        assert.are.same({}, diagnostics('main.bs'))
+        vim.fn.writefile(grammar('$$'), vim.fs.joinpath(dir, 'syntax.bnf'))
+        vim.cmd('Storm reload package')
+        assert.is_true(wait(function() return #diagnostics('main.bs') == 1 end), 'without an edit')
+    end)
+end)

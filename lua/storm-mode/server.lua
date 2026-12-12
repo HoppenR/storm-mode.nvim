@@ -361,7 +361,37 @@ function M.cmd(argv)
             local id = storm_id(uri)
             docs[id] = doc
             flush()
-            capture_report({ sym 'open', id, vim.uri_to_fname(uri), doc.text, cursor_point(id, doc) })
+            local message = { sym 'open', id, vim.uri_to_fname(uri), doc.text, cursor_point(id, doc) }
+            conversation:capture(message, {
+                on_done = function(text)
+                    report(text)
+                    -- NOTE(workaround): Storm fails to open a file if a file in its package
+                    -- doesn't parse, and never registers it: show why, and open it again
+                    -- after a reload (see storm/reload)
+                    local before = doc.failed
+                    if not text:find('While processing (open', 1, true) then
+                        doc.failed = nil
+                        if before then compiled('', before) end
+                        return
+                    end
+                    local errors = require('storm-mode.errors').parse(text)
+                    doc.failed = vim.tbl_map(function(e) return e.filename end, errors)
+                    compiled(text, before or {})
+                    if before then return end
+                    local first = errors[1]
+                    local why = first
+                            and string.format('%s:%d: %s', vim.fs.basename(first.filename), first.lnum, first.text)
+                        or vim.trim(text:match('While processing %b():%s*([^\n]*)') or '')
+                    notify('window/showMessage', {
+                        type = MessageType.Error,
+                        message = string.format(
+                            "Storm couldn't open %s: %s\nFix it, then :Storm reload package",
+                            vim.fs.basename(vim.uri_to_fname(uri)),
+                            why
+                        ),
+                    })
+                end,
+            })
         end
 
         ---Documentation entries as plain text, as :Storm doc renders them
@@ -413,7 +443,8 @@ function M.cmd(argv)
                 local function answer()
                     if done then return end
                     done = true
-                    reply(nil, { data = doc:tokens() })
+                    -- The document now: opened again meanwhile (storm/reload), it's a new one
+                    reply(nil, { data = (docs[id] or doc):tokens() })
                 end
                 if doc:up_to_date() then return answer() end
                 waiting[id] = waiting[id] or {}
@@ -596,6 +627,15 @@ function M.cmd(argv)
                 end, params.files)
                 command({ sym 'reload', unpack(targets) }, nil, false, function(text)
                     compiled(text, params.scope)
+                    for id, doc in pairs(docs) do
+                        if doc.failed then
+                            local again = Document.new(doc.text)
+                            again.failed = doc.failed
+                            open(vim.uri_from_bufnr(id), again)
+                        end
+                    end
+                    -- Syntax errors are pulled after edits; a new grammar changes them too
+                    dispatchers.server_request('workspace/diagnostic/refresh', {})
                     reply(nil, { text = text })
                 end, reply)
             end,

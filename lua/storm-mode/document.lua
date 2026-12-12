@@ -33,6 +33,7 @@ end
 ---@field colored integer the last edit Storm sent colors for
 ---@field spans storm-mode.document.span[] colored ranges in the current text, sorted
 ---@field log storm-mode.document.edit[] edits after `colored`, to map older colors
+---@field failed? string[] Storm couldn't open it: the files its errors were in
 local Document = {}
 Document.__index = Document
 

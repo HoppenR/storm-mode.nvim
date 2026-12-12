@@ -119,12 +119,13 @@ local function inside(path, dir)
     return path == dir or vim.startswith(path, dir:gsub('/$', '') .. '/')
 end
 
----The package name of a project root: the first line of its `.storm` file, or
----the directory's name as a name Storm accepts (`my-app` is `my_app`)
+---The package name of a project root: the first line of `.storm/package`,
+---or the directory's name.
 ---@param root string
 ---@return string
 function M.package_name(root)
     local marker = vim.fs.joinpath(root, '.storm')
+    if vim.fn.isdirectory(marker) == 1 then marker = vim.fs.joinpath(marker, 'package') end
     local first = vim.fn.filereadable(marker) == 1 and vim.trim(vim.fn.readfile(marker, '', 1)[1] or '') or ''
     if first ~= '' then return first end
     local name = vim.fs.basename(vim.fs.normalize(root)):gsub('[^%w_]', '_')

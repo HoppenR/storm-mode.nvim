@@ -130,7 +130,7 @@ vim.lsp.config('storm', {
 ```
 
 Storm then starts for `.bs` and `.bnf` files. A git repository, or a
-directory with a `.storm` file, is a project: a Storm package of its own.
+directory with a `.storm/` directory, is a project: a Storm package of its own.
 
 Keymaps and automatic completion go in an `LspAttach` autocommand:
 

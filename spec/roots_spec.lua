@@ -1,17 +1,17 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter
--- Project roots (a `.storm` file, or a git repository): each has a Storm of
--- its own, with the root as a package
+-- Project roots (a `.storm/` directory, or a git repository): each has a Storm
+-- of its own, with the root as a package
 local Lsp = require('storm-mode.lsp')
 
----A project directory named `name`, with a `.storm` file and `files`
+---A project directory named `name`, with a `.storm/` directory and `files`
 ---@param name string
----@param marker string[] the lines of `.storm`
+---@param package? string its name, in `.storm/package`
 ---@param files? table<string, string[]>
 ---@return string dir
-local function project(name, marker, files)
+local function project(name, package, files)
     local dir = vim.fs.joinpath(vim.fn.tempname(), name)
-    vim.fn.mkdir(dir, 'p')
-    vim.fn.writefile(marker, vim.fs.joinpath(dir, '.storm'))
+    vim.fn.mkdir(vim.fs.joinpath(dir, '.storm'), 'p')
+    if package then vim.fn.writefile({ package }, vim.fs.joinpath(dir, '.storm', 'package')) end
     for file, lines in pairs(files or {}) do
         vim.fn.writefile(lines, vim.fs.joinpath(dir, file))
     end
@@ -19,10 +19,14 @@ local function project(name, marker, files)
 end
 
 describe('project roots', function()
-    it('are named after the directory, or the first line of .storm', function()
-        assert.are.equal('my_app', Lsp.package_name(project('my-app', {})))
-        assert.are.equal('_2026', Lsp.package_name(project('2026', {})))
-        assert.are.equal('aoc', Lsp.package_name(project('advent', { 'aoc', 'ignored' })))
+    it('are marked by .storm/, and named by .storm/package or their directory', function()
+        assert.are.equal('my_app', Lsp.package_name(project('my-app')))
+        assert.are.equal('_1234', Lsp.package_name(project('1234')))
+        assert.are.equal('my.pkg', Lsp.package_name(project('pkg', 'my.pkg')))
+        local dir = project('marked', nil, { ['main.bs'] = {} })
+        local bufnr = vim.fn.bufadd(vim.fs.joinpath(dir, 'main.bs'))
+        finally(function() vim.api.nvim_buf_delete(bufnr, { force = true }) end)
+        assert.are.equal(vim.fs.normalize(dir), Lsp.root(bufnr))
     end)
 
     it('are the nearest directory with .storm, or else the git repository', function()
@@ -32,7 +36,7 @@ describe('project roots', function()
         finally(function() vim.lsp.config('storm', { root_markers = { '.storm' } }) end)
         local repo = vim.fs.joinpath(vim.fn.tempname(), 'my-repo')
         vim.fn.mkdir(vim.fs.joinpath(repo, '.git'), 'p')
-        local sub = project('sub', {})
+        local sub = project('sub')
         vim.fn.mkdir(vim.fs.joinpath(repo, 'lib'), 'p')
         vim.fn.rename(sub, vim.fs.joinpath(repo, 'lib', 'sub'))
         local function root_of(file)
@@ -47,7 +51,7 @@ describe('project roots', function()
     end)
 
     it('are a package for Storm, unless Storm knows them already', function()
-        local dir = project('proj', {})
+        local dir = project('proj')
         local args = table.concat(Lsp.compiler_args(Lsp.settings(), dir), ' ')
         assert.matches('%-I proj ' .. vim.pesc(vim.fn.fnamemodify(dir, ':p')), args)
         assert.is_nil(table.concat(Lsp.compiler_args(Lsp.settings(), nil), ' '):find('proj', 1, true), 'no root')
@@ -70,7 +74,7 @@ describe('project roots', function()
         local dir, main, lone
 
         before_each(function()
-            dir = project('my-proj', {}, { ['main.bs'] = { 'Int answer() {', '    42;', '}' } })
+            dir = project('my-proj', nil, { ['main.bs'] = { 'Int answer() {', '    42;', '}' } })
             vim.cmd.edit(vim.fs.joinpath(dir, 'main.bs'))
             main = vim.api.nvim_get_current_buf()
             vim.cmd.edit('spec/test_data/small_source.bs')
@@ -119,7 +123,7 @@ describe('a package Storm cannot parse', function()
     end)
 
     it('says why Storm cannot open a file, and opens it after a reload that fixes it', function()
-        local dir = project('broken', {}, {
+        local dir = project('broken', nil, {
             ['main.bs'] = { 'Int answer() {', '    42;', '}' },
             ['bad.bs'] = { 'void broken( {', '}' },
         })
@@ -141,7 +145,7 @@ describe('a package Storm cannot parse', function()
         local function grammar(token)
             return { 'use lang.bs;', 'optional delimiter = SDelimiter;', 'SExpr : SExpr(block), "' .. token .. '";' }
         end
-        local dir = project('grammar', {}, {
+        local dir = project('grammar', nil, {
             ['syntax.bnf'] = grammar('%%'),
             ['main.bs'] = { 'Int answer() {', '    1 %%;', '}' },
         })

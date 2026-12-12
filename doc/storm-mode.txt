@@ -145,9 +145,9 @@ Progress    Reported while code runs (`:Storm eval`, `:Storm run cursor`, the
                                                            *storm-mode.packages*
 Projects    Storm finds names only in packages: those under its root,
             `include`, and projects. A project is the nearest directory with a
-            `.storm` file, or else the git repository. Its package is named
-            after the directory (`my-app` is `my_app`) or the first line of
-            `.storm`, and must not clash with Storm's (`core`, `lang`, ...).
+            `.storm/` directory, or else the git repository. Its package is
+            named after the directory, or the first line of `.storm/package`,
+            and must not clash with Storm's (`core`, `lang`, ...).
 
                                                         *storm-mode.limitations*
 Storm doesn't say which command its output belongs to: a command gets the

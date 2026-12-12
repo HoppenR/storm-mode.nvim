@@ -10,6 +10,8 @@
 ---@field private on_other fun(item: storm-mode.sexp.list|string)
 ---@field private waiting table<string, storm-mode.conversation.callback[]> by header
 ---@field private captures storm-mode.conversation.capture[] oldest first
+---@field private line string Storm's text since its last newline
+---@field private failed? string header of a message Storm failed to handle, until its error line
 local M = {}
 M.__index = M
 
@@ -30,7 +32,7 @@ local sym = require('storm-mode.protocol').sym
 ---@param on_other fun(item: storm-mode.sexp.list|string) text that belongs to no command, and messages nobody waits for
 ---@return storm-mode.conversation
 function M.new(write, on_other)
-    return setmetatable({ write = write, on_other = on_other, waiting = {}, captures = {} }, M)
+    return setmetatable({ write = write, on_other = on_other, waiting = {}, captures = {}, line = '' }, M)
 end
 
 ---Send a message and wait for the reply with the same header
@@ -69,10 +71,32 @@ function M:capture(message, opts)
     self:request({ sym 'supported', 'bs' }, done)
 end
 
+---NOTE(workaround): Storm doesn't reply to a message it fails to handle: it
+---prints `While processing (header ...):`, and the error on the next line.
+---Fail the oldest request with that header, which is that message (Storm
+---handles messages in order), so that later replies go to their requests.
+---@private
+---@param text string
+function M:check_failure(text)
+    local lines = vim.split(self.line .. text, '\n', { plain = true })
+    self.line = table.remove(lines)
+    for _, line in ipairs(lines) do
+        local header = self.failed
+        self.failed = nil
+        local queue = header and self.waiting[header]
+        if queue and #queue > 0 then
+            table.remove(queue, 1)(nil, vim.trim(line))
+        elseif not header then
+            self.failed = line:match('^While processing %(([^%s)]+)')
+        end
+    end
+end
+
 ---Handle what Storm said: a decoded message or a piece of text
 ---@param item storm-mode.sexp.list|string
 function M:receive(item)
     if type(item) == 'string' then
+        self:check_failure(item)
         local capture = self.captures[1]
         if not capture then return self.on_other(item) end
         table.insert(capture.chunks, item)

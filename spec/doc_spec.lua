@@ -114,6 +114,17 @@ describe('documentation from Storm', function()
         assert.are.same({}, docs('doesNotExist'))
     end)
 
+    it("fails at once for a name Storm can't look up, and later lookups still work", function()
+        local scope = { context = vim.fn.getcwd(), prefixes = {} }
+        -- Desc is private in ObjIStream: Storm fails to handle the message, without a reply
+        local params = { name = 'core.Map(core.Nat, core.io.ObjIStream.Desc)', scope = scope }
+        local result, err = Lsp.request_sync(bufnr, 'storm/docs', params, 5000)
+        assert.is_nil(result)
+        assert.matches('can not be resolved', err)
+        local later = Lsp.request_sync(bufnr, 'storm/docs', { name = 'core.print', scope = scope }, 5000)
+        assert.are.equal('print', later[1][1], 'the next reply goes to the next request')
+    end)
+
     it(':Storm doc opens a split; links and history work', function()
         vim.cmd.Storm({ 'doc', 'core.print' })
         local doc_buf = vim.api.nvim_get_current_buf()

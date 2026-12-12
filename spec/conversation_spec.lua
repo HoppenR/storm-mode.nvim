@@ -114,6 +114,39 @@ describe('a conversation with Storm', function()
         assert.are.same({ 'Reloading...\n', 'Storm exited' }, { text, err })
     end)
 
+    it('fails the oldest request of a message Storm failed to handle, with its error', function()
+        local got = {}
+        conversation:request(
+            { sym 'documentation', 'Bad(x)', '/' },
+            function(r, e) table.insert(got, { 'bad', r, e }) end
+        )
+        conversation:request(
+            { sym 'documentation', 'Good', '/' },
+            function(r, e) table.insert(got, { 'good', r, e }) end
+        )
+        -- Storm sends no reply for the first, only this text
+        storm_says(
+            'While processing (documentation "Bad(x)" "/"):\n',
+            '@<unknown location>: Syntax error: x can not be resolved to a type.\n',
+            { sym 'documentation', 'good docs' }
+        )
+        assert.are.same({
+            { 'bad', nil, '@<unknown location>: Syntax error: x can not be resolved to a type.' },
+            { 'good', { 'good docs' } },
+        }, got)
+    end)
+
+    it('finds the failure in text that comes in pieces, and leaves other requests waiting', function()
+        local err, other_reply
+        conversation:request({ sym 'documentation', 'Bad(x)', '/' }, function(_, e) err = e end)
+        conversation:request({ sym 'complete-name', 'a', '/' }, function(r) other_reply = r end)
+        storm_says('While proc', 'essing (documentation "Bad(x)" "/"):\n@<unknown', ' location>: no\n')
+        assert.are.equal('@<unknown location>: no', err)
+        assert.is_nil(other_reply, 'another kind of request still waits for its reply')
+        storm_says({ sym 'complete-name', 'a1' })
+        assert.are.same({ 'a1' }, other_reply)
+    end)
+
     it('passes on text that belongs to no command, and messages nobody waits for', function()
         local captured
         conversation:capture({ sym 'error', 1 }, { on_done = function(text) captured = text end })

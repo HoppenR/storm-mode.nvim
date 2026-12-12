@@ -96,8 +96,8 @@ Features                                                   *storm-mode.features*
                                                              *storm-mode.errors*
 Errors      |vim.diagnostic|s: the first syntax error after every change, and
             type errors found by `:Storm run` and `:Storm reload` (also in
-            files that aren't open). Storm's other errors are notifications;
-            its other messages go to the LSP log.
+            files that aren't open). A command that fails shows Storm's error.
+            Storm's other messages go to the LSP log.
                                                              *storm-mode.colors*
 Colors      Semantic tokens (|lsp-semantic-highlight|) of the standard types,
             highlighted with the `@lsp.type.*` groups.

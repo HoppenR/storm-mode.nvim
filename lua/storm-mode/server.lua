@@ -9,8 +9,8 @@ M.VERSION = '4.0.0' -- x-release-please-version
 
 ---Notifications to the client: `storm/output` `{ text, token? }`, text Storm
 ---printed for the request with `token`, or for the code `run` started. The
----rest of what Storm prints goes to `window/logMessage`, its errors and
----stderr to `window/showMessage`.
+---rest of what Storm prints goes to `window/logMessage`; stderr, and files
+---Storm can't open, to `window/showMessage`.
 ---From the client:
 --- - `storm/point` `{ textDocument, position }`: where the cursor is
 ---Requests from the client (`token`: stream the text Storm prints):
@@ -97,14 +97,11 @@ function M.cmd(argv)
 
         local MessageType = vim.lsp.protocol.MessageType
 
-        ---What Storm prints for no command: its errors shown, the rest logged
+        ---What Storm prints for no command, logged
         ---@param text string
         local function report(text)
             text = vim.trim(text)
             if text == '' then return end
-            if text:find('While processing', 1, true) then
-                return notify('window/showMessage', { type = MessageType.Error, message = text })
-            end
             local warning = text:lower():find('warning', 1, true)
             notify('window/logMessage', { type = warning and MessageType.Warning or MessageType.Info, message = text })
         end

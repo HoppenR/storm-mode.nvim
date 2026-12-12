@@ -29,6 +29,8 @@ M.VERSION = '4.1.0' -- x-release-please-version
 
 ---Milliseconds to wait for Storm's colors before answering a token request
 M.color_wait_ms = 500
+---Milliseconds Storm is busy with our messages before it's reported ($/progress)
+M.busy_ms = 300
 
 ---Lines above the cursor searched for the start of a call (signature help)
 local SIGNATURE_LINES = 30
@@ -239,6 +241,47 @@ function M.cmd(argv)
         ---@type {text: string, scope: string[], generation: integer}?
         local running
 
+        local next_progress = 0
+        ---Begin a progress report ($/progress); returns the function that ends it
+        ---@param message string
+        ---@return fun()
+        local function progress(message)
+            next_progress = next_progress + 1
+            local token = 'storm-mode.' .. next_progress
+            dispatchers.server_request('window/workDoneProgress/create', { token = token })
+            notify('$/progress', { token = token, value = { kind = 'begin', title = 'Storm', message = message } })
+            local ended = false
+            return function()
+                if ended then return end
+                ended = true
+                notify('$/progress', { token = token, value = { kind = 'end' } })
+            end
+        end
+
+        ---Reports of code running (storm/eval, storm/run); while there are any,
+        ---busy isn't reported
+        local running_reports = 0
+        ---Counts changes of busy: a delayed report only if it stayed busy
+        local busy_generation = 0
+        ---@type fun()?
+        local end_busy
+
+        ---Storm has messages to answer for a while: report it, until it has none
+        ---@param busy boolean
+        local function on_busy(busy)
+            busy_generation = busy_generation + 1
+            if not busy then
+                if end_busy then end_busy() end
+                end_busy = nil
+                return
+            end
+            local generation = busy_generation
+            vim.defer_fn(function()
+                if generation ~= busy_generation or running_reports > 0 or end_busy or exited then return end
+                end_busy = progress('working')
+            end, M.busy_ms)
+        end
+
         conversation = require('storm-mode.conversation').new(write, function(item)
             if type(item) == 'string' then
                 local run = running
@@ -256,7 +299,7 @@ function M.cmd(argv)
                     { type = MessageType.Warning, message = 'unhandled message: ' .. tostring(item[1]) }
                 )
             end
-        end)
+        end, on_busy)
 
         ---Send a message after the changes it may refer to
         ---@param message storm-mode.sexp.list
@@ -272,12 +315,19 @@ function M.cmd(argv)
         ---Send a message and collect the text Storm prints, until its reply if
         ---`has_reply` (else a sentinel's); streamed to the client with `token`
         ---@param on_done fun(text: string, result: any[]?)
-        local function command(message, token, has_reply, on_done, reply)
+        ---@param running? string code runs until the reply: reported as this
+        local function command(message, token, has_reply, on_done, reply, running)
             flush()
+            local end_report = running and progress(running)
+            if end_report then running_reports = running_reports + 1 end
             conversation:capture(message, {
                 reply = has_reply,
                 on_text = token and function(text) notify('storm/output', { text = text, token = token }) end,
                 on_done = function(text, result, err)
+                    if end_report then
+                        end_report()
+                        running_reports = running_reports - 1
+                    end
                     if err then return fail(reply, err) end
                     on_done(text, result)
                 end,
@@ -594,12 +644,14 @@ function M.cmd(argv)
             ['storm/eval'] = function(params, reply)
                 local doc = params.textDocument and document(params)
                 local file = doc and vim.uri_to_fname(params.textDocument.uri) or vim.NIL
+                local expr = vim.trim(params.expr):gsub('%s+', ' ')
                 command(
                     { sym 'repl-eval', REPL, params.expr, file },
                     params.token,
                     true,
                     function(text, result) reply(nil, outcome(text, result)) end,
-                    reply
+                    reply,
+                    'evaluating ' .. (vim.fn.strchars(expr) > 40 and vim.fn.strcharpart(expr, 0, 39) .. '…' or expr)
                 )
             end,
             ['storm/run'] = function(params, reply)
@@ -612,10 +664,11 @@ function M.cmd(argv)
                     return reply(nil, {})
                 end
                 local message = { sym 'run', id, (doc:offset(params.position)) }
+                local at = string.format('%s:%d', vim.fs.basename(scope[1]), params.position.line + 1)
                 command(message, params.token, true, function(text, result)
                     compiled(text, scope)
                     reply(nil, outcome(text, result))
-                end, reply)
+                end, reply, 'running the function at ' .. at)
             end,
             ['storm/reload'] = function(params, reply)
                 -- Open documents with their text, other files from disk

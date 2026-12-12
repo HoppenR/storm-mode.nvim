@@ -12,6 +12,8 @@
 ---@field private captures storm-mode.conversation.capture[] oldest first
 ---@field private line string Storm's text since its last newline
 ---@field private failed? string header of a message Storm failed to handle, until its error line
+---@field private pending integer messages waiting for their reply (or sentinel)
+---@field private on_busy? fun(busy: boolean) when messages start or stop waiting
 local M = {}
 M.__index = M
 
@@ -30,9 +32,30 @@ local sym = require('storm-mode.protocol').sym
 
 ---@param write fun(message: storm-mode.sexp.list) sends a message to Storm
 ---@param on_other fun(item: storm-mode.sexp.list|string) text that belongs to no command, and messages nobody waits for
+---@param on_busy? fun(busy: boolean) Storm has messages to answer, or no longer
 ---@return storm-mode.conversation
-function M.new(write, on_other)
-    return setmetatable({ write = write, on_other = on_other, waiting = {}, captures = {}, line = '' }, M)
+function M.new(write, on_other, on_busy)
+    local self = { write = write, on_other = on_other, on_busy = on_busy, waiting = {}, captures = {}, line = '' }
+    self.pending = 0
+    return setmetatable(self, M)
+end
+
+---@private
+---@param delta integer
+function M:count(delta)
+    local before = self.pending
+    self.pending = math.max(0, before + delta)
+    if self.on_busy and (before == 0) ~= (self.pending == 0) then self.on_busy(self.pending > 0) end
+end
+
+---@private
+---Answer the oldest request in `queue`; it no longer waits after its callback
+---(which may send more: Storm stays busy)
+---@param queue storm-mode.conversation.callback[]
+function M:answer(queue, ...)
+    local ok, err = xpcall(table.remove(queue, 1), debug.traceback, ...)
+    self:count(-1)
+    if not ok then error(err, 0) end
 end
 
 ---Send a message and wait for the reply with the same header
@@ -42,6 +65,7 @@ function M:request(message, callback)
     local header = tostring(message[1])
     self.waiting[header] = self.waiting[header] or {}
     table.insert(self.waiting[header], callback)
+    self:count(1)
     self.write(message)
 end
 
@@ -85,7 +109,7 @@ function M:check_failure(text)
         self.failed = nil
         local queue = header and self.waiting[header]
         if queue and #queue > 0 then
-            table.remove(queue, 1)(nil, vim.trim(line))
+            self:answer(queue, nil, vim.trim(line))
         elseif not header then
             self.failed = line:match('^While processing %(([^%s)]+)')
         end
@@ -105,7 +129,7 @@ function M:receive(item)
     end
     local queue = self.waiting[tostring(item[1])]
     if not queue or #queue == 0 then return self.on_other(item) end
-    table.remove(queue, 1)(vim.list_slice(item, 2))
+    self:answer(queue, vim.list_slice(item, 2))
 end
 
 ---Fail every request and capture, e.g. because Storm exited; captures keep
@@ -114,6 +138,7 @@ end
 function M:fail(reason)
     local waiting = self.waiting
     self.waiting = {}
+    self:count(-self.pending)
     for _, queue in pairs(waiting) do
         for _, callback in ipairs(queue) do
             callback(nil, reason)

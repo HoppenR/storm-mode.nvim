@@ -6,13 +6,14 @@ local sym = require('storm-mode.protocol').sym
 local SENTINEL_REPLY = { sym 'supported', 'bs', sym 't' }
 
 describe('a conversation with Storm', function()
-    local conversation, sent, other
+    local conversation, sent, other, busy
 
     before_each(function()
-        sent, other = {}, {}
+        sent, other, busy = {}, {}, {}
         conversation = Conversation.new(
             function(message) table.insert(sent, message) end,
-            function(item) table.insert(other, item) end
+            function(item) table.insert(other, item) end,
+            function(b) table.insert(busy, b) end
         )
     end)
 
@@ -145,6 +146,27 @@ describe('a conversation with Storm', function()
         assert.is_nil(other_reply, 'another kind of request still waits for its reply')
         storm_says({ sym 'complete-name', 'a1' })
         assert.are.same({ 'a1' }, other_reply)
+    end)
+
+    it('is busy while messages wait for their reply, also while a reply leads to the next', function()
+        conversation:request({ sym 'complete-name', 'a', '/' }, function()
+            conversation:request({ sym 'complete-name', 'b', '/' }, function() end)
+        end)
+        conversation:request({ sym 'complete-name', 'c', '/' }, function() end)
+        assert.are.same({ true }, busy)
+        storm_says({ sym 'complete-name', 'a1' }, { sym 'complete-name', 'c1' })
+        assert.are.same({ true }, busy, 'the request the first reply sent still waits')
+        storm_says({ sym 'complete-name', 'b1' })
+        assert.are.same({ true, false }, busy)
+    end)
+
+    it('is no longer busy after a failed message, or when Storm exits', function()
+        conversation:request({ sym 'documentation', 'Bad(x)', '/' }, function() end)
+        storm_says('While processing (documentation "Bad(x)" "/"):\n', 'error\n')
+        assert.are.same({ true, false }, busy)
+        conversation:capture({ sym 'error', 1 }, { on_done = function() end })
+        conversation:fail('Storm exited')
+        assert.are.same({ true, false, true, false }, busy)
     end)
 
     it('passes on text that belongs to no command, and messages nobody waits for', function()

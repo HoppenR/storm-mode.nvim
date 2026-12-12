@@ -125,6 +125,12 @@ REPL        `:Storm repl`: type an expression and press <CR>; <Up> and <Down>
             recall inputs. It uses the Storm and package of the buffer it was
             opened from. Variables and `use` stay until `:Storm repl reset`.
 
+                                                           *storm-mode.progress*
+Progress    Reported while code runs (`:Storm eval`, `:Storm run cursor`, the
+            REPL), and while Storm is busy with anything else for a while.
+            It's LSP progress (|LspProgress|, |vim.lsp.status()|): Neovim
+            doesn't show it by itself, statusline plugins and the like do.
+
                                                            *storm-mode.packages*
 Projects    Storm finds names only in packages: those under its root,
             `include`, and projects. A project is the nearest directory with a

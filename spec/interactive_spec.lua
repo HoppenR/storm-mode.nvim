@@ -93,6 +93,32 @@ describe('interactive compilation', function()
         assert.is_true(echoed_in_order(out, { 'from eval', '=> 4' }), out.text())
     end)
 
+    it('reports code running, and Storm busy for a while, as LSP progress', function()
+        local Server = require('storm-mode.server')
+        local events = {}
+        local id = vim.api.nvim_create_autocmd('LspProgress', {
+            callback = function(ev)
+                local v = ev.data.params.value
+                table.insert(events, v.kind .. (v.message and (' ' .. v.message) or ''))
+            end,
+        })
+        local busy_ms = Server.busy_ms
+        finally(function()
+            vim.api.nvim_del_autocmd(id)
+            Server.busy_ms = busy_ms
+        end)
+        Server.busy_ms = 0 -- anything Storm doesn't answer at once
+        vim.cmd.Storm({ 'eval', '1 + 2' })
+        assert.is_true(out.wait_for('=> 3'))
+        assert.is_true(wait(function() return #events == 2 end))
+        vim.wait(100)
+        assert.are.same({ 'begin evaluating 1 + 2', 'end' }, events, 'only the exact report')
+        events = {}
+        assert.are.equal(StormTest.buffer_text(bufnr), StormTest.storm_text(bufnr))
+        assert.is_true(wait(function() return #events == 2 end))
+        assert.are.same({ 'begin working', 'end' }, events)
+    end)
+
     it(':Storm eval resolves names in the package of the file', function()
         vim.cmd.Storm({ 'eval', 'answer()' })
         assert.is_true(out.wait_for('=> 42'))

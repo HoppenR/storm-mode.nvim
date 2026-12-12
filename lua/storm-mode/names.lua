@@ -170,9 +170,10 @@ end
 ---@param name string
 ---@param scope storm-mode.names.scope
 ---@param ask storm-mode.names.ask
+---@param exact? boolean only `name`, not the functions completion finds for it
 ---@return any[]? docs nil on error
 ---@return string? err
-function M.docs(name, scope, ask)
+function M.docs(name, scope, ask, exact)
     local context = scope.context
     local candidates = { name }
     if not M.is_qualified(name) then
@@ -196,7 +197,7 @@ function M.docs(name, scope, ask)
             if i == 1 then return nil, err end
             docs = {}
         end
-        if #docs == 0 and not candidate:find('(', 1, true) then
+        if not exact and #docs == 0 and not candidate:find('(', 1, true) then
             -- Functions are found with their parameters: through completion
             for _, full in ipairs(M.names(candidate, context, ask)) do
                 if full:match('^[^(]*') == candidate and full ~= candidate then

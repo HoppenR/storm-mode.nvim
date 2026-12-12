@@ -100,11 +100,13 @@ function M.choices(names)
 end
 
 ---A choice as an LSP completion item replacing `range`. Functions are
----snippets: `f($0)` with parameters, `f()$0` without.
+---snippets: `f($0)` with parameters, `f()$0` without. The documentation comes
+---with completionItem/resolve (vim.lsp resolves only items without it).
 ---@param choice storm-mode.complete.choice
 ---@param range lsp.Range
+---@param uri string the document's
 ---@return lsp.CompletionItem
-function M.item(choice, range)
+function M.item(choice, range, uri)
     local text = choice.word
     if choice.fn then text = text .. (choice.params and '($0)' or '()$0') end
     return {
@@ -113,9 +115,9 @@ function M.item(choice, range)
         -- Matched against all that `range` replaces (`u.to`), not just the label
         filterText = choice.word,
         kind = choice.fn and vim.lsp.protocol.CompletionItemKind.Function or nil,
-        documentation = { kind = 'plaintext', value = table.concat(choice.signatures, '\n') },
         insertTextFormat = choice.fn and vim.lsp.protocol.InsertTextFormat.Snippet or nil,
         textEdit = { range = range, newText = text },
+        data = { uri = uri, signatures = choice.signatures },
     }
 end
 

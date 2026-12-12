@@ -1,6 +1,6 @@
 ---@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
--- Completion of names with Storm (also :Storm doc <Tab>), and the completion
--- items for functions
+-- Completion of names with Storm (also :Storm doc <Tab>), the completion
+-- items for functions, and their documentation (completionItem/resolve)
 local Complete = require('storm-mode.complete')
 local Lsp = require('storm-mode.lsp')
 local sym = require('storm-mode.protocol').sym
@@ -49,7 +49,7 @@ describe('name completion', function()
         local clamp = vim.tbl_filter(function(item) return item.filterText == 'clamp' end, items)
         assert.are.equal(1, #clamp)
         assert.are.equal('clamp(…)', clamp[1].label)
-        assert.matches('clamp%(core%.Int, core%.Int, core%.Int%)', clamp[1].documentation.value)
+        assert.matches('clamp%(core%.Int, core%.Int, core%.Int%)', table.concat(clamp[1].data.signatures, '\n'))
     end)
 
     it('completes :Storm doc names, keeping text before the last word', function()
@@ -63,6 +63,27 @@ describe('name completion', function()
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'use core:io;', '' })
         local names = Complete.complete_cmdline('Ur', 'Ur')
         assert.is_true(vim.tbl_contains(names, 'Url'), vim.inspect(names))
+    end)
+
+    it('resolve with one lookup, also for a template, and the next resolve still works', function()
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { '' }) -- no `use`: no prefixed lookups
+        local items = StormTest.completion(bufnr, 'A')
+        local function item(word)
+            return vim.iter(items):find(function(i) return i.filterText == word end)
+        end
+        local Server = require('storm-mode.server')
+        local asked = 0
+        Server.trace = function(message)
+            if message[1] == sym 'documentation' then asked = asked + 1 end
+        end
+        finally(function() Server.trace = nil end)
+        local client = Lsp.client(bufnr)
+        -- Storm lists every instance of Array, some of which it can't look up
+        assert.is_true(#item('Array').data.signatures > 1)
+        assert.is_not_nil(client:request_sync('completionItem/resolve', item('Array'), 5000, bufnr))
+        assert.are.equal(1, asked, 'only the first overload')
+        local resolved = client:request_sync('completionItem/resolve', item('AbstractFnCalled'), 5000, bufnr)
+        assert.matches('AbstractFnCalled', resolved.result.documentation.value)
     end)
 
     it('stops asking Storm for a completion vim.lsp cancelled (as it does while typing)', function()
@@ -110,6 +131,17 @@ describe('completion items for functions', function()
         StormTest.stop()
         vim.api.nvim_buf_delete(main, { force = true })
         StormTest.settings({ include = {} })
+    end)
+
+    it('resolve to the documentation of the first overload (completionItem/resolve), the signatures if none', function()
+        local shout = StormTest.completion(main, 'shou')[1]
+        assert.is_nil(shout.documentation, 'vim.lsp resolves only items without it')
+        local client = Lsp.client(main)
+        local resolved = client:request_sync('completionItem/resolve', shout, StormTest.TIMEOUT_MS, main).result
+        assert.matches('shout%(core%.Str', resolved.documentation.value)
+        local unknown = vim.tbl_extend('force', shout, { data = { uri = shout.data.uri, signatures = { 'nosuch()' } } })
+        resolved = client:request_sync('completionItem/resolve', unknown, StormTest.TIMEOUT_MS, main).result
+        assert.are.equal('nosuch()', resolved.documentation.value)
     end)
 
     it('are snippets with the cursor inside () if they take parameters, after () if not', function()

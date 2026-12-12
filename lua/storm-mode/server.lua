@@ -364,6 +364,11 @@ function M.cmd(argv)
             capture_report({ sym 'open', id, vim.uri_to_fname(uri), doc.text, cursor_point(id, doc) })
         end
 
+        ---Documentation entries as plain text, as :Storm doc renders them
+        ---@param found any[]
+        ---@return string
+        local function docs_text(found) return table.concat(require('storm-mode.doc').render(found).lines, '\n') end
+
         ---@type table<string, fun(params: table, reply: fun(err?: table, result?: any))>
         local requests = {
             initialize = function(_, reply)
@@ -383,6 +388,7 @@ function M.cmd(argv)
                                 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_.:',
                                 ''
                             ),
+                            resolveProvider = true,
                         },
                         hoverProvider = true,
                         signatureHelpProvider = { triggerCharacters = { '(', ',' } },
@@ -466,9 +472,24 @@ function M.cmd(argv)
                         )
                     )
                 do
-                    table.insert(items, Complete.item(choice, range))
+                    table.insert(items, Complete.item(choice, range, params.textDocument.uri))
                 end
                 reply(nil, { isIncomplete = false, items = items })
+            end,
+            -- The documentation of the highlighted item's first overload: one lookup,
+            -- not one per overload (a template like Array lists every instance)
+            ['completionItem/resolve'] = function(item, reply)
+                local data = item.data or {}
+                local signatures = data.signatures or {}
+                local text = table.concat(signatures, '\n')
+                if data.uri and signatures[1] then
+                    local doc, id = document({ textDocument = { uri = data.uri } })
+                    local Names = require('storm-mode.names')
+                    local found = doc and Names.docs(signatures[1], Names.scope(id), ask, true) or {}
+                    if #found > 0 then text = docs_text(found) .. (#signatures > 1 and '\n\n' .. text or '') end
+                end
+                item.documentation = { kind = 'plaintext', value = text }
+                reply(nil, item)
             end,
             ['textDocument/hover'] = function(params, reply)
                 local doc, id = document(params)
@@ -476,8 +497,7 @@ function M.cmd(argv)
                 if not name then return reply(nil, nil) end
                 local found = require('storm-mode.names').lookup(name, id, ask)
                 if #found == 0 then return reply(nil, nil) end
-                local text = table.concat(require('storm-mode.doc').render(found).lines, '\n')
-                reply(nil, { contents = { kind = 'plaintext', value = text } })
+                reply(nil, { contents = { kind = 'plaintext', value = docs_text(found) } })
             end,
             ['textDocument/signatureHelp'] = function(params, reply)
                 local doc, id = document(params)

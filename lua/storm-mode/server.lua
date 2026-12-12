@@ -5,7 +5,7 @@ local Document = require('storm-mode.document')
 local Protocol = require('storm-mode.protocol')
 local sym = Protocol.sym
 
-M.VERSION = '4.0.0' -- x-release-please-version
+M.VERSION = '4.1.0' -- x-release-please-version
 
 ---Notifications to the client: `storm/output` `{ text, token? }`, text Storm
 ---printed for the request with `token`, or for the code `run` started. The

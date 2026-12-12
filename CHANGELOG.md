@@ -1,5 +1,23 @@
 # Changelog
 
+## [4.1.0](https://github.com/HoppenR/storm-mode.nvim/compare/v4.0.0...v4.1.0) (2026-12-12)
+
+
+### Features
+
+* a stormrepl filetype, with omnifunc completion ([121e942](https://github.com/HoppenR/storm-mode.nvim/commit/121e94213b1448a5fc96d1b79ea91a9b43daca66))
+* show Storm's documentation for the highlighted completion ([94f0d94](https://github.com/HoppenR/storm-mode.nvim/commit/94f0d940cc6b21f0e717c2265c0a94bececea759))
+
+
+### Bug Fixes
+
+* complete functions that can be called without arguments without () ([34d11d9](https://github.com/HoppenR/storm-mode.nvim/commit/34d11d9a81bc9641a58319a3525085ae82802c67))
+* keep a comment's colors when text in it is deleted ([eefffaf](https://github.com/HoppenR/storm-mode.nvim/commit/eefffafc88aa19732201073460e6f7b55a893a2f))
+* keep later requests working when Storm fails one ([8864968](https://github.com/HoppenR/storm-mode.nvim/commit/88649684887593f2a530f2adee908252d338c99b))
+* report storm-mode's version to vim.lsp ([2235645](https://github.com/HoppenR/storm-mode.nvim/commit/22356454822ef8032884b9d424c79ab957507e06))
+* show the errors after a reload, and of a file Storm couldn't open ([0ef6439](https://github.com/HoppenR/storm-mode.nvim/commit/0ef6439f42a800f49adeceebf75a37917c879981))
+* stop asking Storm for requests vim.lsp cancelled ([6a67136](https://github.com/HoppenR/storm-mode.nvim/commit/6a67136d50592d818a0b1f972c6586cc79f8e4e7))
+
 ## [4.0.0](https://github.com/HoppenR/storm-mode.nvim/compare/v3.2.0...v4.0.0) (2026-12-10)
 
 

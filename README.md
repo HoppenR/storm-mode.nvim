@@ -10,21 +10,23 @@
 
 ## - Introduction - :cloud_with_lightning:
 
-**`storm-mode.nvim`** runs the language server built into the
-[Storm](https://storm-lang.org/) compiler as a `vim.lsp` client, for all of
-Storm's languages:
+**`storm-mode.nvim`** connects Neovim's LSP client to the language server
+built into the [Storm](https://storm-lang.org/) compiler, for Basic Storm
+(`.bs`) and Storm's grammars (`.bnf`):
 
-- colors, indentation and errors as diagnostics;
-- completion, documentation (`K`, `:Storm doc`), go to definition (`<C-]>`)
-  and signature help (`<C-s>`), with Neovim's LSP keys;
-- evaluating, running and reloading code in Storm, and a REPL buffer.
+- colors, indentation and errors as diagnostics
+- completion with documentation
+- hover documentation (`K`), and `:Storm doc` with links to follow
+- go to definition (`<C-]>`) and signature help (`<C-s>`), with Neovim's
+  LSP keys
+- evaluating, running and reloading code in Storm, and a REPL
+- automatic project detection
 
 ## - Requirements - :memo:
 
 - [**`Neovim`**](https://neovim.io/) 0.12 or newer.
 - [**`Storm`**](https://storm-lang.org/Downloads/index.html) 0.7.0 or newer
-  (0.7.9 recommended; Ubuntu 24.04's 0.6.20 is too old). With Nix,
-  `nix build .#storm-lang` builds one.
+  (0.7.9+ recommended).
 - For testing: [**`Lux`**](https://lux.lumen-labs.org/) or Nix.
 
 ## - Installation - :package:

@@ -1,10 +1,10 @@
 ==============================================================================
 Introduction                                                   *storm-mode.nvim*
 
-storm-mode.nvim runs the language server in the Storm compiler as a |vim.lsp|
-client, for all of Storm's languages: colors, indentation, completion,
-documentation, definitions, signatures and errors, plus evaluating, running
-and reloading code in Storm.
+storm-mode.nvim connects Neovim's LSP client (|vim.lsp|) to the language
+server built into the Storm compiler, for Basic Storm and Storm's grammars:
+colors, indentation, completion, hover documentation, definitions, signatures
+and errors, plus evaluating, running and reloading code in Storm.
 
 Getting started:
   1. Install Storm 0.7.0 or newer: https://storm-lang.org/Downloads/index.html
@@ -113,9 +113,9 @@ Completion  |i_CTRL-X_CTRL-O|, or with `autotrigger` on typing (see
             Storm doesn't know local variables or the members of a variable.
                                                       *storm-mode.documentation*
 Documentation
-            |K|, or `:Storm doc` in a split where types, members and source
-            positions are links: <CR> follows one, <C-o> and <C-i> go back
-            and forward, q closes.
+            Hover (|K|), or `:Storm doc` in a split where types, members and
+            source positions are links: <CR> follows one, <C-o> and <C-i> go
+            back and forward, q closes.
                                                          *storm-mode.definition*
 Definition  |CTRL-]| and |vim.lsp.buf.definition()|. Storm's C++ definitions
             can't be opened: a message names the header.

@@ -54,6 +54,19 @@ function M.name_at(line, col, bufnr)
     return name ~= '' and require('storm-mode.names').to_storm(name) or nil
 end
 
+---Where the name being typed before column `col` starts (0-based bytes)
+---@param line string
+---@param col integer
+---@param bufnr integer
+---@return integer
+function M.word_start(line, col, bufnr)
+    local start, char = col, M.name_char(bufnr)
+    while start > 0 and line:sub(start, start):match(char) do
+        start = start - 1
+    end
+    return start
+end
+
 ---The name under the cursor (for `:Storm doc`)
 ---@return string?
 function M.name_at_cursor()
@@ -128,12 +141,7 @@ end
 function M.omnifunc(findstart, base)
     local bufnr = vim.api.nvim_get_current_buf()
     if findstart == 1 then
-        local line = vim.api.nvim_get_current_line()
-        local start, char = vim.api.nvim_win_get_cursor(0)[2], M.name_char(bufnr)
-        while start > 0 and line:sub(start, start):match(char) do
-            start = start - 1
-        end
-        return start
+        return M.word_start(vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[2], bufnr)
     end
     local params = { query = base, scope = require('storm-mode.names').scope(bufnr) }
     local names = require('storm-mode.lsp').request_sync(bufnr, 'storm/complete', params, TIMEOUT_MS) or {}

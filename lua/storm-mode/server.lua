@@ -83,7 +83,6 @@ function M.cmd(argv)
         local received = ''
         local closing = false -- asked to stop
         local exited = false
-        local exiting = false -- replies go out at once: the client is about to go
         local next_id = 0
         ---@type table<integer, storm-mode.document> by Storm id
         local docs = {}
@@ -179,7 +178,6 @@ function M.cmd(argv)
         }, function(result)
             vim.schedule(function()
                 exited = true
-                exiting = true
                 conversation:fail('Storm exited')
                 dispatchers.on_exit(result.code, result.signal)
             end)
@@ -250,12 +248,7 @@ function M.cmd(argv)
             local token = 'storm-mode.' .. next_progress
             dispatchers.server_request('window/workDoneProgress/create', { token = token })
             notify('$/progress', { token = token, value = { kind = 'begin', title = 'Storm', message = message } })
-            local ended = false
-            return function()
-                if ended then return end
-                ended = true
-                notify('$/progress', { token = token, value = { kind = 'end' } })
-            end
+            return function() notify('$/progress', { token = token, value = { kind = 'end' } }) end
         end
 
         ---Reports of code running (storm/eval, storm/run); while there are any,
@@ -312,16 +305,23 @@ function M.cmd(argv)
 
         local function fail(reply, err) reply({ code = -32803, message = tostring(err) }) end
 
-        ---Send a message and collect the text Storm prints, until its reply if
-        ---`has_reply` (else a sentinel's); streamed to the client with `token`
+        ---@class storm-mode.server.command_opts
+        ---@field token? integer stream the text Storm prints to the client
+        ---@field has_reply? boolean the reply ends the text (else a sentinel's)
+        ---@field running? string code runs until the reply: reported as this
+
+        ---Send a message and collect the text Storm prints
+        ---@param reply fun(err?: table, result?: any) the request's, for a failure
         ---@param on_done fun(text: string, result: any[]?)
-        ---@param running? string code runs until the reply: reported as this
-        local function command(message, token, has_reply, on_done, reply, running)
+        ---@param opts? storm-mode.server.command_opts
+        local function command(message, reply, on_done, opts)
+            opts = opts or {}
             flush()
-            local end_report = running and progress(running)
+            local end_report = opts.running and progress(opts.running)
             if end_report then running_reports = running_reports + 1 end
+            local token = opts.token
             conversation:capture(message, {
-                reply = has_reply,
+                reply = opts.has_reply,
                 on_text = token and function(text) notify('storm/output', { text = text, token = token }) end,
                 on_done = function(text, result, err)
                     if end_report then
@@ -344,47 +344,41 @@ function M.cmd(argv)
             }
         end
 
-        ---What Storm prints about starting and opening files
-        ---@param message? storm-mode.sexp.list
-        local function capture_report(message) conversation:capture(message, { on_done = report }) end
         -- Swallow what Storm prints on starting ("Language server started.", include
         -- path warnings) into a log message of its own, not the first file's "Opened"
-        capture_report(nil)
+        conversation:capture(nil, { on_done = report })
 
-        ---@type table<thread, fun(...)>
-        local resumers = setmetatable({}, { __mode = 'k' })
-        ---The request each handler answers
-        ---@type table<thread, integer>
-        local request_of = setmetatable({}, { __mode = 'k' })
-        ---The requests not answered yet: true once vim.lsp cancelled them
-        ---@type table<integer, boolean>
-        local cancelled = {}
+        ---@class storm-mode.server.request
+        ---@field cancelled boolean vim.lsp cancelled it
+
+        ---Requests not answered yet, by id
+        ---@type table<integer, storm-mode.server.request>
+        local open_requests = {}
         local CANCELLED = {} -- raised by `ask` in a cancelled handler
 
-        ---Run a request handler in a coroutine, so that it can wait for Storm
-        ---with `ask`. An error becomes the reply.
-        ---@param handler fun(params: table, reply: fun(err?: table, result?: any))
-        ---@param id integer the request's
-        local function run(handler, params, reply, id)
-            local co = coroutine.create(handler)
+        ---@alias storm-mode.server.handler fun(params: table, reply: fun(err?: table, result?: any), ask: storm-mode.names.ask)
+
+        ---Run a request handler in a coroutine, with an `ask` that sends a message
+        ---to Storm and waits for its reply. An error becomes the reply.
+        ---@param handler storm-mode.server.handler
+        ---@param request storm-mode.server.request
+        local function run(handler, params, reply, request)
+            local co
             local function resume(...)
                 local ok, err = coroutine.resume(co, ...)
                 if ok then return end
                 if err == CANCELLED then return reply({ code = -32800, message = 'cancelled' }) end
                 reply({ code = -32603, message = debug.traceback(co, tostring(err)) })
             end
-            resumers[co], request_of[co] = resume, id
-            resume(params, reply)
-        end
-
-        ---Send a message to Storm and wait for its reply, in a handler (see run)
-        ---@type storm-mode.names.ask
-        local function ask(message)
-            local co = assert(coroutine.running())
-            -- A message sent can't be taken back, but a cancelled handler sends no more
-            if cancelled[request_of[co]] then error(CANCELLED, 0) end
-            send(message, resumers[co])
-            return coroutine.yield()
+            ---@type storm-mode.names.ask
+            local function ask(message)
+                -- A message sent can't be taken back, but a cancelled handler sends no more
+                if request.cancelled then error(CANCELLED, 0) end
+                send(message, resume)
+                return coroutine.yield()
+            end
+            co = coroutine.create(function() handler(params, reply, ask) end)
+            resume()
         end
 
         ---@return storm-mode.document? doc
@@ -399,9 +393,7 @@ function M.cmd(argv)
         ---@param pos lsp.Position
         ---@return string?
         local function name_at(doc, id, pos)
-            local line = doc:line(pos.line)
-            local col =
-                vim.str_byteindex(line, 'utf-32', math.min(pos.character, vim.str_utfindex(line, 'utf-32')), false)
+            local col, line = doc:column(pos)
             return require('storm-mode.complete').name_at(line, col, id)
         end
 
@@ -449,7 +441,7 @@ function M.cmd(argv)
         ---@return string
         local function docs_text(found) return table.concat(require('storm-mode.doc').render(found).lines, '\n') end
 
-        ---@type table<string, fun(params: table, reply: fun(err?: table, result?: any))>
+        ---@type table<string, storm-mode.server.handler>
         local requests = {
             initialize = function(_, reply)
                 reply(nil, {
@@ -485,8 +477,7 @@ function M.cmd(argv)
                 reply(nil, vim.NIL)
             end,
             ['textDocument/semanticTokens/full'] = function(params, reply)
-                local id = storm_id(params.textDocument.uri)
-                local doc = docs[id]
+                local doc, id = document(params)
                 -- Closed meanwhile: no result (vim.lsp expects nil, not null)
                 if not doc then return reply(nil, nil) end
                 local done = false
@@ -509,8 +500,7 @@ function M.cmd(argv)
             -- In the server's copy of the text, as Storm has it: during an
             -- operator (e.g. `=`), Neovim reports the changes only at the end
             ['storm/indent'] = function(params, reply)
-                local id = storm_id(params.textDocument.uri)
-                local doc = docs[id]
+                local doc, id = document(params)
                 if not doc then return reply(nil, vim.NIL) end
                 local text = doc:line(params.line)
                 local first = text:find('[^ \t]')
@@ -528,18 +518,13 @@ function M.cmd(argv)
                     end
                 end)
             end,
-            ['textDocument/completion'] = function(params, reply)
+            ['textDocument/completion'] = function(params, reply, ask)
                 local doc, id = document(params)
                 if not doc then return reply(nil, nil) end
                 local pos = params.position
-                local line = doc:line(pos.line)
-                local col =
-                    vim.str_byteindex(line, 'utf-32', math.min(pos.character, vim.str_utfindex(line, 'utf-32')), false)
+                local col, line = doc:column(pos)
                 local Complete = require('storm-mode.complete')
-                local start, char = col, Complete.name_char(id)
-                while start > 0 and line:sub(start, start):match(char) do
-                    start = start - 1
-                end
+                local start = Complete.word_start(line, col, id)
                 local base = line:sub(start + 1, col)
                 local range = {
                     start = { line = pos.line, character = vim.str_utfindex(line, 'utf-32', start, false) },
@@ -559,7 +544,7 @@ function M.cmd(argv)
             end,
             -- The documentation of the highlighted item's first overload: one lookup,
             -- not one per overload (a template like Array lists every instance)
-            ['completionItem/resolve'] = function(item, reply)
+            ['completionItem/resolve'] = function(item, reply, ask)
                 local data = item.data or {}
                 local signatures = data.signatures or {}
                 local text = table.concat(signatures, '\n')
@@ -572,7 +557,7 @@ function M.cmd(argv)
                 item.documentation = { kind = 'plaintext', value = text }
                 reply(nil, item)
             end,
-            ['textDocument/hover'] = function(params, reply)
+            ['textDocument/hover'] = function(params, reply, ask)
                 local doc, id = document(params)
                 local name = doc and name_at(doc, id, params.position)
                 if not name then return reply(nil, nil) end
@@ -580,18 +565,15 @@ function M.cmd(argv)
                 if #found == 0 then return reply(nil, nil) end
                 reply(nil, { contents = { kind = 'plaintext', value = docs_text(found) } })
             end,
-            ['textDocument/signatureHelp'] = function(params, reply)
+            ['textDocument/signatureHelp'] = function(params, reply, ask)
                 local doc, id = document(params)
                 if not doc then return reply(nil, nil) end
                 local pos, lines = params.position, {}
-                for row = math.max(pos.line - SIGNATURE_LINES, 0), pos.line do
+                for row = math.max(pos.line - SIGNATURE_LINES, 0), pos.line - 1 do
                     table.insert(lines, doc:line(row))
                 end
-                local last = lines[#lines]
-                lines[#lines] = last:sub(
-                    1,
-                    vim.str_byteindex(last, 'utf-32', math.min(pos.character, vim.str_utfindex(last, 'utf-32')), false)
-                )
+                local col, last = doc:column(pos)
+                table.insert(lines, last:sub(1, col))
                 local Names = require('storm-mode.names')
                 local help = require('storm-mode.signature').help(
                     table.concat(lines, '\n'),
@@ -599,14 +581,14 @@ function M.cmd(argv)
                 )
                 reply(nil, help)
             end,
-            ['textDocument/definition'] = function(params, reply)
+            ['textDocument/definition'] = function(params, reply, ask)
                 local doc, id = document(params)
                 local name = doc and name_at(doc, id, params.position)
                 if not name then return reply(nil, nil) end
                 local locations, cpp = require('storm-mode.definition').locations(name, id, ask)
                 if #locations == 0 and #cpp > 0 then
                     notify('window/showMessage', {
-                        type = vim.lsp.protocol.MessageType.Info,
+                        type = MessageType.Info,
                         message = string.format("%s is defined in Storm's C++ source (%s)", name, cpp[1]),
                     })
                 end
@@ -633,10 +615,10 @@ function M.cmd(argv)
                     })
                 end)
             end,
-            ['storm/complete'] = function(params, reply)
+            ['storm/complete'] = function(params, reply, ask)
                 reply(nil, require('storm-mode.names').complete(params.query, params.scope, ask))
             end,
-            ['storm/docs'] = function(params, reply)
+            ['storm/docs'] = function(params, reply, ask)
                 local found, err = require('storm-mode.names').docs(params.name, params.scope, ask)
                 if not found then return fail(reply, err) end
                 reply(nil, found)
@@ -645,13 +627,12 @@ function M.cmd(argv)
                 local doc = params.textDocument and document(params)
                 local file = doc and vim.uri_to_fname(params.textDocument.uri) or vim.NIL
                 local expr = vim.trim(params.expr):gsub('%s+', ' ')
+                local shown = vim.fn.strchars(expr) > 40 and vim.fn.strcharpart(expr, 0, 39) .. '…' or expr
                 command(
                     { sym 'repl-eval', REPL, params.expr, file },
-                    params.token,
-                    true,
-                    function(text, result) reply(nil, outcome(text, result)) end,
                     reply,
-                    'evaluating ' .. (vim.fn.strchars(expr) > 40 and vim.fn.strcharpart(expr, 0, 39) .. '…' or expr)
+                    function(text, result) reply(nil, outcome(text, result)) end,
+                    { token = params.token, has_reply = true, running = 'evaluating ' .. shown }
                 )
             end,
             ['storm/run'] = function(params, reply)
@@ -665,10 +646,14 @@ function M.cmd(argv)
                 end
                 local message = { sym 'run', id, (doc:offset(params.position)) }
                 local at = string.format('%s:%d', vim.fs.basename(scope[1]), params.position.line + 1)
-                command(message, params.token, true, function(text, result)
+                command(message, reply, function(text, result)
                     compiled(text, scope)
                     reply(nil, outcome(text, result))
-                end, reply, 'running the function at ' .. at)
+                end, {
+                    token = params.token,
+                    has_reply = true,
+                    running = 'running the function at ' .. at,
+                })
             end,
             ['storm/reload'] = function(params, reply)
                 -- Open documents with their text, other files from disk
@@ -678,7 +663,7 @@ function M.cmd(argv)
                     end
                     return path
                 end, params.files)
-                command({ sym 'reload', unpack(targets) }, nil, false, function(text)
+                command({ sym 'reload', unpack(targets) }, reply, function(text)
                     compiled(text, params.scope)
                     for id, doc in pairs(docs) do
                         if doc.failed then
@@ -690,9 +675,9 @@ function M.cmd(argv)
                     -- Syntax errors are pulled after edits; a new grammar changes them too
                     dispatchers.server_request('workspace/diagnostic/refresh', {})
                     reply(nil, { text = text })
-                end, reply)
+                end)
             end,
-            ['storm/repls'] = function(_, reply)
+            ['storm/repls'] = function(_, reply, ask)
                 local names = ask({ sym 'repl-available' }) or {}
                 reply(nil, vim.tbl_filter(function(name) return type(name) == 'string' end, names))
             end,
@@ -704,14 +689,15 @@ function M.cmd(argv)
                     content = { sym 'debug', id, vim.NIL },
                     error = { sym 'error', id },
                 })[params.kind]
-                command(message, nil, false, function(text) reply(nil, { text = text }) end, reply)
+                command(message, reply, function(text) reply(nil, { text = text }) end)
             end,
         }
 
         ---@type table<string, fun(params: table)>
         local notifications = {
             ['$/cancelRequest'] = function(params)
-                if cancelled[params.id] ~= nil then cancelled[params.id] = true end
+                local request = open_requests[params.id]
+                if request then request.cancelled = true end
             end,
             ['storm/point'] = function(params)
                 local doc, id = document(params)
@@ -721,8 +707,7 @@ function M.cmd(argv)
                 open(params.textDocument.uri, Document.new(params.textDocument.text))
             end,
             ['textDocument/didChange'] = function(params)
-                local id = storm_id(params.textDocument.uri)
-                local doc = docs[id]
+                local doc, id = document(params)
                 if not doc then return end
                 -- One edit for all changes in this event-loop round (see Document:flush)
                 if not doc:has_changes() then vim.schedule(function() flush(id) end) end
@@ -731,8 +716,8 @@ function M.cmd(argv)
                 end
             end,
             ['textDocument/didClose'] = function(params)
-                local id = storm_id(params.textDocument.uri)
-                if not docs[id] then return end
+                local doc, id = document(params)
+                if not doc then return end
                 docs[id] = nil
                 tokens_ready(id)
                 send({ sym 'close', id })
@@ -749,15 +734,17 @@ function M.cmd(argv)
                 -- Answer later: the client records the request after this returns.
                 -- But send to Storm now, in order with notifications.
                 local function reply(err, result)
-                    cancelled[id] = nil
+                    open_requests[id] = nil
                     -- vim.lsp's RPC client drops these (rpc.lua): they aren't errors to show
                     if err and err.code == -32800 then return end
-                    if exiting then return callback(err, result, id) end
+                    -- Storm exited: replies go out at once, the client is about to go
+                    if exited then return callback(err, result, id) end
                     vim.schedule(function() callback(err, result, id) end)
                 end
                 if handler then
-                    cancelled[id] = false
-                    run(handler, params, reply, id)
+                    local request = { cancelled = false }
+                    open_requests[id] = request
+                    run(handler, params, reply, request)
                 else
                     reply({ code = -32601, message = 'storm-mode: unknown method ' .. method })
                 end

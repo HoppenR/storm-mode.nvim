@@ -95,6 +95,16 @@ function Document:line(line)
     return ''
 end
 
+---The byte column of a position (in characters, as LSP has them) in its line;
+---past the end of the line: its end
+---@param pos lsp.Position
+---@return integer col 0-based
+---@return string line
+function Document:column(pos)
+    local line = self:line(pos.line)
+    return vim.str_byteindex(line, 'utf-32', math.min(pos.character, vim.str_utfindex(line, 'utf-32')), false), line
+end
+
 ---Whether byte `i` of `s` starts a character (or is past the end)
 ---@param s string
 ---@param i integer

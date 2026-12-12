@@ -17,7 +17,11 @@ concurrency:
 jobs:
   # Builds Storm if the cache doesn't have it, then `nix flake check`
   nix:
-    name: Nix build and checks (${{ matrix.runner }})
+    name: Nix build and checks
+    # Renovate's Storm update can't build until storm-hash.yml commits the hash
+    if: >-
+      !(github.actor == 'renovate[bot]'
+        && startsWith(github.head_ref, 'renovate/storm-lang-'))
     strategy:
       fail-fast: false
       matrix:

@@ -56,3 +56,13 @@ vim.api.nvim_create_autocmd('LspDetach', {
         end
     end,
 })
+
+vim.api.nvim_create_user_command('DevStormVersion', function()
+    local client = vim.lsp.get_clients({ name = 'storm', bufnr = 0 })[1]
+    local settings = client and client.settings.storm or vim.lsp.config.storm.settings.storm
+    local ok, result = pcall(
+        function() return vim.system({ settings.compiler, '--version' }, { text = true }):wait(2000) end
+    )
+    local version = ok and result.code == 0 and vim.trim(result.stdout) or nil
+    vim.notify(('Storm %s (%s)%s'):format(version or '?', settings.compiler, client and '' or ', not running here'))
+end, { desc = 'Storm: the version of its compiler' })

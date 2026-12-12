@@ -68,7 +68,9 @@ describe('REPL buffer', function()
     end)
 
     it('completes Storm names, from the package of the buffer it was opened from', function()
+        assert.are.equal('stormrepl', vim.bo[Repl.buf()].filetype)
         assert.matches('storm%-mode%.complete', vim.bo[Repl.buf()].omnifunc)
+        assert.matches('^o,', vim.bo[Repl.buf()].complete, "Storm's names first for CTRL-N")
         vim.api.nvim_set_current_buf(Repl.buf())
         local words = vim.tbl_map(
             function(item) return item.word end,

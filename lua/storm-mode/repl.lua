@@ -133,7 +133,7 @@ local function create()
     vim.api.nvim_buf_set_name(buf, 'Storm REPL')
     vim.fn.prompt_setprompt(buf, prompt())
     vim.fn.prompt_setcallback(buf, on_submit)
-    vim.bo[buf].omnifunc = "v:lua.require'storm-mode.complete'.omnifunc"
+    vim.bo[buf].filetype = 'stormrepl'
     vim.keymap.set('i', '<Up>', function() recall(-1) end, { buffer = buf, desc = 'Storm REPL: earlier input' })
     vim.keymap.set('i', '<Down>', function() recall(1) end, { buffer = buf, desc = 'Storm REPL: later input' })
     return buf

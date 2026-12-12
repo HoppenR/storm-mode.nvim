@@ -4,15 +4,16 @@ Introduction                                                   *storm-mode.nvim*
 storm-mode.nvim connects Neovim's LSP client (|vim.lsp|) to the language
 server built into the Storm compiler, for Basic Storm and Storm's grammars:
 colors, indentation, completion, hover documentation, definitions, signatures
-and errors, plus evaluating, running and reloading code in Storm.
+and errors, plus evaluating, running and reloading code in Storm, and a REPL.
+See |storm-mode.features|.
 
 Getting started:
   1. Install Storm 0.7.0 or newer: https://storm-lang.org/Downloads/index.html
-  2. If it isn't in `/usr/bin/storm` and `/usr/lib/storm/`, see
+  2. If it isn't installed to `/usr/bin/storm` and `/usr/lib/storm/`, see
      |storm-mode.config|.
   3. Add `vim.lsp.enable('storm')` to your init.lua, see |storm-mode.start|.
   4. Optionally, keymaps and automatic completion: |storm-mode.mappings|.
-  5. Run `:checkhealth storm-mode`.
+  5. Run `:checkhealth storm-mode`, or check |storm-mode.troubleshooting|.
 
 Requires Neovim 0.12 or newer.
 
@@ -25,8 +26,8 @@ Storm starts (`:lsp restart storm`): >lua
     vim.lsp.config('storm', {
         settings = {
             storm = {
-                compiler = '/home/user1/storm/storm',
-                root = '/home/user1/storm/root/',
+                compiler = vim.fn.expand('~/storm/storm'),
+                root = vim.fn.expand('~/storm/root/'),
             },
         },
     })
@@ -51,10 +52,11 @@ Storm runs as the vim.lsp client `storm`, for each project (see
 <
   :lsp enable storm     Start Storm.
   :lsp stop storm       Stop it.
-  :lsp restart storm    Restart it; it reads code from disk when it starts.
+  :lsp restart storm    Restart it (it reads code from disk when it starts).
   :checkhealth vim.lsp  The client and its log.
 
 `:Storm` commands don't start Storm.
+
                                                           *storm-mode.filetypes*
   basicstorm  `.bs` files.
   stormbnf    `.bnf` files (Storm's grammars).
@@ -62,6 +64,7 @@ Storm runs as the vim.lsp client `storm`, for each project (see
 Their ftplugins set `//` comments (and `/* */` in Basic Storm), and indent
 with tabs shown 4 wide (change it in `after/ftplugin/basicstorm.lua`). When
 Storm attaches, it sets 'indentexpr' if it's empty, and resets it on detach.
+
 
 ==============================================================================
 Commands                                                   *storm-mode.commands*
@@ -98,11 +101,14 @@ Errors      |vim.diagnostic|s: the first syntax error after every change, and
             type errors found by `:Storm run` and `:Storm reload` (also in
             files that aren't open). A command that fails shows Storm's error.
             Storm's other messages go to the LSP log.
+
                                                              *storm-mode.colors*
 Colors      Semantic tokens (|lsp-semantic-highlight|) of the standard types,
             highlighted with the `@lsp.type.*` groups.
+
                                                         *storm-mode.indentation*
 Indentation 'indentexpr' asks Storm.
+
                                                          *storm-mode.completion*
 Completion  |i_CTRL-X_CTRL-O|, or with `autotrigger` on typing (see
             |storm-mode.mappings|). Completions come from `core`, the current
@@ -110,20 +116,25 @@ Completion  |i_CTRL-X_CTRL-O|, or with `autotrigger` on typing (see
             .bs files (`core:io:Url`). Functions that take parameters
             complete with `()`. The highlighted name's documentation (of its
             first overload) appears in the info popup ('completeopt' "popup").
+
                                                       *storm-mode.documentation*
 Documentation
             Hover (|K|), or `:Storm doc` in a split where types, members and
             source positions are links: <CR> follows one, <C-o> and <C-i> go
             back and forward, q closes.
+
                                                          *storm-mode.definition*
 Definition  |CTRL-]| and |vim.lsp.buf.definition()|. Storm's C++ definitions
             can't be opened: a message names the header.
+
                                                           *storm-mode.signature*
 Signatures  |i_CTRL-S|.
+
                                                                *storm-mode.repl*
-REPL        `:Storm repl`: type an expression and press <CR>; <Up> and <Down>
-            recall inputs. It uses the Storm and package of the buffer it was
-            opened from. Variables and `use` stay until `:Storm repl reset`.
+REPL        `:Storm repl`: type an expression and press <CR> to evaluate it.
+            <Up> and <Down> recall inputs. It uses the Storm and package of
+            the buffer it was opened from. Variables and `use` stay until
+            `:Storm repl reset`.
 
                                                            *storm-mode.progress*
 Progress    Reported while code runs (`:Storm eval`, `:Storm run cursor`, the
@@ -148,8 +159,8 @@ used meanwhile (also the syntax check after an edit).
 ==============================================================================
 Keymaps                                                    *storm-mode.mappings*
 
-storm-mode maps no keys; Neovim's LSP keys work (|lsp-defaults|). Set your own
-when Storm attaches (|LspAttach|): >lua
+storm-mode maps no keys by itself. Neovim's LSP keys work (|lsp-defaults|).
+Set your own when Storm attaches (|LspAttach|): >lua
     vim.api.nvim_create_autocmd('LspAttach', {
         callback = function(ev)
             local client = vim.lsp.get_client_by_id(ev.data.client_id)
@@ -181,4 +192,18 @@ To remove them when Storm stops (else the commands say it isn't running): >lua
     })
 <
 
-vim:tw=78:ts=8:noet:ft=help:norl:
+
+==============================================================================
+Troubleshooting                                     *storm-mode.troubleshooting*
+
+`:checkhealth storm-mode` checks the settings and shows the running Storms.
+`:checkhealth vim.lsp` shows the clients and the LSP log, with Storm's own
+messages.
+
+Slow documentation while moving through the completion menu: <C-n> and <C-p>
+insert each item they pass, and every insertion is a change that Storm parses
+and checks, one after the other. Through many items in a large file, Storm
+may fall behind by seconds. <Down> and <Up> move through the completion menu
+without inserting.
+
+vim:tw=78:ts=8:et:ft=help:norl:

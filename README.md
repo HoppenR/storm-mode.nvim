@@ -109,7 +109,7 @@ plugin. Either copy the folder to `~/.local/share/nvim/site/pack/storm/start/`,
 or keep it anywhere and add to `~/.config/nvim/init.lua`:
 
 ```lua
-vim.opt.runtimepath:prepend(vim.fn.expand('~/storm/storm-mode.nvim'))
+vim.opt.runtimepath:prepend(vim.fn.expand('~/storm-mode.nvim'))
 ```
 
 </details>
@@ -120,7 +120,12 @@ vim.opt.runtimepath:prepend(vim.fn.expand('~/storm/storm-mode.nvim'))
 vim.lsp.enable('storm')
 -- Only if Storm isn't in /usr/bin/storm and /usr/lib/storm/:
 vim.lsp.config('storm', {
-    settings = { storm = { compiler = '/opt/storm/storm', root = '/opt/storm/root/' } },
+    settings = {
+        storm = {
+            compiler = vim.fn.expand('~/storm/storm'),
+            root = vim.fn.expand('~/storm/root/'),
+        },
+    },
 })
 ```
 
@@ -141,8 +146,8 @@ vim.api.nvim_create_autocmd('LspAttach', {
 })
 ```
 
-See `:help storm-mode` for the commands and settings, and run
-`:checkhealth storm-mode` if something doesn't work.
+See `:help storm-mode` for the commands and settings, and
+`:help storm-mode.troubleshooting` if something doesn't work.
 
 ## - Testing - :test_tube:
 

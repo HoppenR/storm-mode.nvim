@@ -105,12 +105,11 @@ Colors      Semantic tokens (|lsp-semantic-highlight|) of the standard types,
 Indentation 'indentexpr' asks Storm.
                                                          *storm-mode.completion*
 Completion  |i_CTRL-X_CTRL-O|, or with `autotrigger` on typing (see
-            |storm-mode.mappings|). Names in `core`, the file's package and the
-            packages it `use`s; Basic Storm's notation in .bs files
-            (`core:io:Url`). Functions complete with `()` when Storm lists
-            their parameters. The highlighted name's documentation (of its
+            |storm-mode.mappings|). Completions come from `core`, the current
+            package and the packages it `use`s, in Basic Storm's notation in
+            .bs files (`core:io:Url`). Functions that take parameters
+            complete with `()`. The highlighted name's documentation (of its
             first overload) appears in the info popup ('completeopt' "popup").
-            Storm doesn't know local variables or the members of a variable.
                                                       *storm-mode.documentation*
 Documentation
             Hover (|K|), or `:Storm doc` in a split where types, members and

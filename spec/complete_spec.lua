@@ -41,7 +41,7 @@ describe('name completion', function()
         assert.are.equal('Str', str.label)
         assert.are.equal('core.Str', str.filterText, 'vim.lsp matches it with all the range replaces')
         assert.are.equal(0, str.textEdit.range.start.character, 'the whole name is replaced')
-        assert.are.equal('toS(…)', item('s.to', 's.toS()$0').label, 'members every object have, with overloads')
+        assert.are.equal('toS(…)', item('s.to', 's.toS').label, 'members every object have, with overloads')
     end)
 
     it('groups overloads into one item', function()
@@ -144,17 +144,27 @@ describe('completion items for functions', function()
         assert.are.equal('nosuch()', resolved.documentation.value)
     end)
 
-    it('are snippets with the cursor inside () if they take parameters, after () if not', function()
+    it('insert just the name unless every overload takes parameters (Basic Storm calls it without)', function()
+        local range = { start = { line = 0, character = 0 }, ['end'] = { line = 0, character = 0 } }
+        local function insert(names)
+            local item = Complete.item(Complete.choices(names)[1], range, 'file:///x.bs')
+            return { item.textEdit.newText, item.insertTextFormat }
+        end
+        local snippet = vim.lsp.protocol.InsertTextFormat.Snippet
+        assert.are.same({ 'x.size' }, insert({ 'x.size()' }), 'none takes parameters')
+        assert.are.same({ 'x.toS' }, insert({ 'x.toS()', 'x.toS(core.StrBuf)' }), 'some do')
+        assert.are.same({ 'example' }, insert({ 'example', 'example(core.Nat)' }), 'a free one is listed without ()')
+        assert.are.same({ 'shout($0)', snippet }, insert({ 'shout(core.Str)' }), 'every one does')
+    end)
+
+    it('are snippets with the cursor inside () if they take parameters, plain names if not', function()
         local shout = StormTest.completion(main, 'shou')[1]
         assert.are.equal(vim.lsp.protocol.CompletionItemKind.Function, shout.kind)
         assert.are.equal(vim.lsp.protocol.InsertTextFormat.Snippet, shout.insertTextFormat)
         assert.are.equal('shout($0)', shout.textEdit.newText)
         -- toS() also has a toS(StrBuf) overload: not all take parameters
-        assert.are.equal(
-            'u.toS()$0',
-            StormTest.completion(main, 'u.to')[1].textEdit.newText,
-            'members every object has'
-        )
+        local tos = StormTest.completion(main, 'u.to')[1]
+        assert.are.same({ 'u.toS' }, { tos.textEdit.newText, tos.insertTextFormat }, 'members every object has')
         -- Storm completes a function without parameters like any other name
         local greet = StormTest.completion(main, 'greetA')[1]
         assert.are.equal('greetAll', greet.textEdit.newText)

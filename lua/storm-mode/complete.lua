@@ -70,8 +70,8 @@ local function short(name) return (name:gsub('^[^(]*[.:]', '')) end
 ---@field word string what to insert
 ---@field label string what the menu shows
 ---@field signatures string[]
----@field fn boolean? a function (Storm lists parameters, if any)
----@field params boolean? the function takes parameters
+---@field fn boolean? a function
+---@field params boolean? every overload takes parameters
 
 ---The names to offer for Storm's suggestions: one per name, overloads together
 ---@param names string[] from Names.complete
@@ -88,10 +88,9 @@ function M.choices(names)
         end
         table.insert(choice.signatures, full)
         local params = full:match('%((.*)%)$')
-        if params then
-            choice.fn = true
-            choice.params = (choice.params == nil or choice.params) and params ~= ''
-        end
+        if params then choice.fn = true end
+        -- Storm lists a free function without parameters as `f`, without ()
+        choice.params = (choice.params == nil or choice.params) and params ~= nil and params ~= ''
     end
     for _, choice in ipairs(choices) do
         if #choice.signatures > 1 then choice.label = short(choice.word) .. '(…)' end
@@ -99,23 +98,24 @@ function M.choices(names)
     return choices
 end
 
----A choice as an LSP completion item replacing `range`. Functions are
----snippets: `f($0)` with parameters, `f()$0` without. The documentation comes
----with completionItem/resolve (vim.lsp resolves only items without it).
+---A choice as an LSP completion item replacing `range`. A function whose
+---overloads all take parameters is a snippet `f($0)`; otherwise just `f`
+---(Basic Storm calls it without parentheses). The documentation comes with
+---completionItem/resolve (vim.lsp resolves only items without it).
 ---@param choice storm-mode.complete.choice
 ---@param range lsp.Range
 ---@param uri string the document's
 ---@return lsp.CompletionItem
 function M.item(choice, range, uri)
-    local text = choice.word
-    if choice.fn then text = text .. (choice.params and '($0)' or '()$0') end
+    local snippet = choice.params
+    local text = choice.word .. (snippet and '($0)' or '')
     return {
         label = choice.label,
         labelDetails = { description = '[Storm]' },
         -- Matched against all that `range` replaces (`u.to`), not just the label
         filterText = choice.word,
         kind = choice.fn and vim.lsp.protocol.CompletionItemKind.Function or nil,
-        insertTextFormat = choice.fn and vim.lsp.protocol.InsertTextFormat.Snippet or nil,
+        insertTextFormat = snippet and vim.lsp.protocol.InsertTextFormat.Snippet or nil,
         textEdit = { range = range, newText = text },
         data = { uri = uri, signatures = choice.signatures },
     }

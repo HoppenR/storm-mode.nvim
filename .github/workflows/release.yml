@@ -87,4 +87,6 @@ jobs:
             install "storm-mode.nvim@${GITHUB_REF_NAME#v}"
           plugin=$(echo "$RUNNER_TEMP"/tree/*/site/pack/lux/start/storm-mode.nvim)
           ls -L "$plugin" "$plugin/doc"
-          test -f "$plugin/plugin/storm-mode.lua" && test -f "$plugin/lua/storm-mode.lua" && test -f "$plugin/doc/tags"
+          for f in plugin/storm-mode.lua lsp/storm.lua lua/storm-mode/server.lua ftplugin/basicstorm.lua doc/tags; do
+            test -f "$plugin/$f" || { echo "missing: $f"; exit 1; }
+          done

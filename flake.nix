@@ -32,6 +32,7 @@
               ./plugin
               ./lsp
               ./ftplugin
+              ./syntax
               ./doc
               ./README.md
               ./LICENSE

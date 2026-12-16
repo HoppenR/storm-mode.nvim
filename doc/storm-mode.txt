@@ -60,17 +60,15 @@ Storm runs as the vim.lsp client `storm`, for each project (see
                                                           *storm-mode.filetypes*
   basicstorm  `.bs` files.
   stormbnf    `.bnf` files (Storm's grammars).
-
-Their ftplugins set `//` comments (and `/* */` in Basic Storm), and indent
-with tabs shown 4 wide (change it in `after/ftplugin/basicstorm.lua`). When
-Storm attaches, it sets 'indentexpr' if it's empty, and resets it on detach.
+  stormrepl   `:Storm repl` buffers.
+  stormtree   `:Storm debug tree` buffers.
 
 
 ==============================================================================
 Commands                                                   *storm-mode.commands*
 
 `:Storm {command} {args}`, in a buffer attached to Storm (or the REPL buffer).
-Output is echoed (see |:messages|).
+Output is echoed (see |:messages|), unless the command opens a buffer.
 
  doc {name?}   Documentation for {name} or the name under the cursor, in a
                split. <Tab> completes names.
@@ -87,8 +85,12 @@ Output is echoed (see |:messages|).
                Reload the file's directory (writes its modified buffers).
  reload {file} ...
                Reload the files (`%` is the current one).
- debug {type}  `tree` (syntax tree), `content` (Storm's text) or `error` (the
-               first syntax error) of the buffer.
+ debug tree    Storm's syntax tree of the buffer, in a split beside it. The
+               node under the cursor is highlighted in the source, and moving
+               in the source moves to its node. <CR> goes to the node, q
+               closes. It follows edits, and closes with the source.
+ debug content Storm's text of the buffer.
+ debug error   The buffer's first syntax error.
 
 Storm runs the code it has loaded (see `reload`), from files in a package.
 

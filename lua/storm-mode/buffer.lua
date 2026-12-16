@@ -97,13 +97,26 @@ function M.require_mode(bufnr)
     return false
 end
 
+---Storm's debug text of a buffer
+---@param bufnr integer
+---@param kind 'tree'|'content'|'error'
+---@param on_text fun(text: string)
+local function fetch_debug(bufnr, kind, on_text)
+    if not attached(bufnr) then return end
+    Lsp.request(bufnr, 'storm/debug', { textDocument = text_document(bufnr), kind = kind }, function(r)
+        if r then on_text(r.text) end
+    end)
+end
+
 ---@param kind 'tree'|'content'|'error'
 local function debug_request(kind)
     local bufnr = vim.api.nvim_get_current_buf()
     if not attached(bufnr) then return end
-    Lsp.request(bufnr, 'storm/debug', { textDocument = text_document(bufnr), kind = kind }, function(r)
-        if r then Output.echo(r.text, { kind = 'list_cmd' }) end
-    end)
+    if kind == 'tree' then
+        local function fetch(on_text) fetch_debug(bufnr, 'tree', on_text) end
+        return fetch(function(text) require('storm-mode.tree').show(text, bufnr, fetch) end)
+    end
+    fetch_debug(bufnr, kind, function(text) Output.echo(text, { kind = 'list_cmd' }) end)
 end
 
 ---`:Storm debug error`

@@ -35,7 +35,7 @@ jobs:
       - name: Build
         run: |
           mkdir storm-mode.nvim
-          cp -r plugin lsp ftplugin lua doc LICENSE README.md storm-mode.nvim/
+          cp -r plugin lsp ftplugin syntax lua doc LICENSE README.md storm-mode.nvim/
           nvim --headless --clean -c 'helptags storm-mode.nvim/doc' -c q
       - name: Check that Neovim loads the plugin and its help from the folder
         run: |
@@ -87,6 +87,6 @@ jobs:
             install "storm-mode.nvim@${GITHUB_REF_NAME#v}"
           plugin=$(echo "$RUNNER_TEMP"/tree/*/site/pack/lux/start/storm-mode.nvim)
           ls -L "$plugin" "$plugin/doc"
-          for f in plugin/storm-mode.lua lsp/storm.lua lua/storm-mode/server.lua ftplugin/basicstorm.lua doc/tags; do
+          for f in plugin/storm-mode.lua lsp/storm.lua lua/storm-mode/server.lua ftplugin/basicstorm.lua syntax/stormtree.vim doc/tags; do
             test -f "$plugin/$f" || { echo "missing: $f"; exit 1; }
           done

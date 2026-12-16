@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # gh release upload
+      issues: write # report a failure
     steps:
       - uses: actions/checkout@v7
       - uses: rhysd/action-setup-vim@v1
@@ -59,11 +60,24 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: storm-mode.nvim
+      - name: Report a failed release
+        if: failure() && github.ref_type == 'tag'
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Release $GITHUB_REF_NAME: the $JOB job failed" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (cc @$OWNER)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ github.job }}
+          OWNER: ${{ github.repository_owner }}
 
   luarocks:
     name: LuaRocks (Lux)
     needs: package
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # report a failure
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
@@ -90,3 +104,13 @@ jobs:
           for f in plugin/storm-mode.lua lsp/storm.lua lua/storm-mode/server.lua ftplugin/basicstorm.lua syntax/stormtree.vim doc/tags; do
             test -f "$plugin/$f" || { echo "missing: $f"; exit 1; }
           done
+      - name: Report a failed release
+        if: failure() && github.ref_type == 'tag'
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Release $GITHUB_REF_NAME: the $JOB job failed" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (cc @$OWNER)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ github.job }}
+          OWNER: ${{ github.repository_owner }}

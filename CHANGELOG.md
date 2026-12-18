@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.2.0](https://github.com/HoppenR/storm-mode.nvim/compare/v4.1.0...v4.2.0) (2026-12-18)
+
+
+### Features
+
+* a .storm directory as project marker, with the name in .storm/package ([f717544](https://github.com/HoppenR/storm-mode.nvim/commit/f71754454852c10382d36b2da4098f630f02f16c))
+* **debug:** :Storm debug tree in a split like :InspectTree ([07bbd95](https://github.com/HoppenR/storm-mode.nvim/commit/07bbd95305eec2d0a92925d9daff882faddc9e26))
+* report code running and Storm busy as LSP progress ([cc8a095](https://github.com/HoppenR/storm-mode.nvim/commit/cc8a0956d103bbfd195d47b37cd56726bc0f278e))
+
+
+### Bug Fixes
+
+* **ci:** check the published rock for files that exist ([04e803d](https://github.com/HoppenR/storm-mode.nvim/commit/04e803dd469be8a779f7b6b861681a59d2aa2882))
+
 ## [4.1.0](https://github.com/HoppenR/storm-mode.nvim/compare/v4.0.0...v4.1.0) (2026-12-12)
 
 

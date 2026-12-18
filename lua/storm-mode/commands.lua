@@ -21,7 +21,7 @@ local function interactive() return require('storm-mode.interactive') end
 local debug_subcommands = {
     content = { impl = function() buffer().debug_content() end },
     error = { impl = function() buffer().debug_error() end },
-    tree = { impl = function() buffer().debug_tree() end },
+    tree = { impl = function(_, _, opts) buffer().debug_tree(opts and opts.smods) end },
 }
 
 ---The text of a command's range: the selected text for the last visual
@@ -40,9 +40,9 @@ end
 local subcommand_tbl = {
     repl = {
         buffer = true, -- in the REPL buffer: the buffer it was opened from
-        impl = function(args)
+        impl = function(args, _, opts)
             if args[1] == nil then
-                require('storm-mode.repl').open()
+                require('storm-mode.repl').open(opts and opts.smods)
             elseif args[1] == 'reset' and #args == 1 then
                 require('storm-mode.repl').reset()
             elseif args[1] == 'list' and #args == 1 then
@@ -55,14 +55,14 @@ local subcommand_tbl = {
     },
     doc = {
         buffer = true,
-        impl = function(_, rest)
+        impl = function(_, rest, opts)
             local name = vim.trim(rest)
             if name == '' then name = require('storm-mode.complete').name_at_cursor() or '' end
             if name == '' then
                 vim.notify('Storm: no name given and none under the cursor', vim.log.levels.ERROR)
                 return
             end
-            require('storm-mode.doc').show(name)
+            require('storm-mode.doc').show(name, nil, opts and opts.smods)
         end,
         complete = function(subcmd_arg_lead, arg_lead)
             return require('storm-mode.complete').complete_cmdline(arg_lead, subcmd_arg_lead)
@@ -106,7 +106,7 @@ local subcommand_tbl = {
     },
     debug = {
         buffer = true,
-        impl = function(args)
+        impl = function(args, _, opts)
             if args == nil or args[1] == nil then return end
             local subcommand_key = args[1]
             local subcommand = debug_subcommands[subcommand_key]
@@ -114,7 +114,7 @@ local subcommand_tbl = {
                 vim.notify('Storm: Unknown debug command: ' .. subcommand_key, vim.log.levels.ERROR)
                 return
             end
-            subcommand.impl({}, '')
+            subcommand.impl({}, '', opts)
         end,
         complete = function(subcmd_arg_lead)
             return vim.tbl_filter(

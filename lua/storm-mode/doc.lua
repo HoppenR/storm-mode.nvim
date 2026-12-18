@@ -5,6 +5,7 @@ local M = {}
 local Complete = require('storm-mode.complete')
 local Lsp = require('storm-mode.lsp')
 local Names = require('storm-mode.names')
+local Output = require('storm-mode.output')
 local Protocol = require('storm-mode.protocol')
 
 local HISTORY_SIZE = 20
@@ -260,7 +261,6 @@ end
 local function new_view_buffer()
     local buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].bufhidden = 'wipe'
-    vim.bo[buf].filetype = 'storm-doc'
     views[buf] = { history = {}, index = 0, links = {} }
     local function map(lhs, fn, desc) vim.keymap.set('n', lhs, fn, { buffer = buf, nowait = true, desc = desc }) end
     map('<CR>', M.follow_link, 'Storm: follow link')
@@ -277,7 +277,8 @@ end
 ---Show documentation for `name` in a split, reusing an open documentation split
 ---@param name string
 ---@param context? string defaults to the current buffer's directory
-function M.show(name, context)
+---@param smods? vim.api.keyset.cmd_mods where a new split goes (default: as :split)
+function M.show(name, context, smods)
     context = context or Complete.context()
     local buf
     for b in pairs(views) do
@@ -294,9 +295,9 @@ function M.show(name, context)
     if win then
         vim.api.nvim_set_current_win(win)
     else
-        vim.api.nvim_open_win(buf, true, { split = 'below' })
-        vim.wo.wrap = true
-        vim.wo.linebreak = true
+        Output.open_window(buf, smods, {})
+        -- In its window: ftplugin/storm-doc.lua sets the window's options
+        vim.bo[buf].filetype = 'storm-doc'
     end
 end
 

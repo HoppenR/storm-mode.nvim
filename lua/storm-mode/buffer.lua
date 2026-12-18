@@ -109,12 +109,13 @@ local function fetch_debug(bufnr, kind, on_text)
 end
 
 ---@param kind 'tree'|'content'|'error'
-local function debug_request(kind)
+---@param smods? vim.api.keyset.cmd_mods where the tree's window goes (see Output.open_window)
+local function debug_request(kind, smods)
     local bufnr = vim.api.nvim_get_current_buf()
     if not attached(bufnr) then return end
     if kind == 'tree' then
         local function fetch(on_text) fetch_debug(bufnr, 'tree', on_text) end
-        return fetch(function(text) require('storm-mode.tree').show(text, bufnr, fetch) end)
+        return fetch(function(text) require('storm-mode.tree').show(text, bufnr, fetch, smods) end)
     end
     fetch_debug(bufnr, kind, function(text) Output.echo(text, { kind = 'list_cmd' }) end)
 end
@@ -123,7 +124,8 @@ end
 function M.debug_error() debug_request('error') end
 
 ---`:Storm debug tree`
-function M.debug_tree() debug_request('tree') end
+---@param smods? vim.api.keyset.cmd_mods
+function M.debug_tree(smods) debug_request('tree', smods) end
 
 ---`:Storm debug content`
 function M.debug_content() debug_request('content') end

@@ -1,5 +1,6 @@
 -- :Storm debug tree: Storm's syntax tree in a split beside the source, like
 -- :InspectTree: the node under either cursor is shown in the other window
+local Output = require('storm-mode.output')
 local Protocol = require('storm-mode.protocol')
 
 local M = {}
@@ -169,7 +170,8 @@ end
 ---@param text string
 ---@param source integer
 ---@param fetch fun(on_text: fun(text: string)) Storm's tree of `source`, again
-function M.show(text, source, fetch)
+---@param smods? vim.api.keyset.cmd_mods where the window goes (default: as :vsplit)
+function M.show(text, source, fetch, smods)
     local old = vim.b[source].storm_tree_win
     if old and vim.api.nvim_win_is_valid(old) then vim.api.nvim_win_close(old, true) end
 
@@ -185,19 +187,13 @@ function M.show(text, source, fetch)
     vim.bo[buf].bufhidden = 'wipe'
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
-    vim.bo[buf].filetype = 'stormtree'
-    -- A tab per level, shown 1 wide; a fold per level
-    vim.bo[buf].tabstop = 1
-    vim.bo[buf].shiftwidth = 0
     set_name()
 
-    local win = vim.api.nvim_open_win(buf, true, { split = 'right', width = WIDTH })
+    local win, mods = Output.open_window(buf, smods, { vertical = true })
+    if mods.vertical then vim.api.nvim_win_set_width(win, WIDTH) end
     vim.b[source].storm_tree_win = win
-    vim.wo[win][0].foldmethod = 'indent'
-    vim.wo[win][0].foldlevel = 99
-    vim.wo[win][0].wrap = false
-    vim.wo[win][0].scrolloff = 5
-    vim.wo[win][0].cursorline = true
+    -- In its window: ftplugin/stormtree.lua sets the window's options
+    vim.bo[buf].filetype = 'stormtree'
 
     ---The tree's cursor to the node at the source's cursor
     local function follow_source()

@@ -140,7 +140,8 @@ local function create()
 end
 
 ---`:Storm repl`: open the REPL buffer in a split, or go to it
-function M.open()
+---@param smods? vim.api.keyset.cmd_mods where a new split goes (default: as :split)
+function M.open(smods)
     local current = vim.api.nvim_get_current_buf()
     if current ~= state.buf then state.source = current end
     if not M.exists() then state.buf = create() end
@@ -148,7 +149,8 @@ function M.open()
     if win then
         vim.api.nvim_set_current_win(win)
     else
-        vim.api.nvim_open_win(state.buf, true, { split = 'below', height = 12 })
+        local new, mods = Output.open_window(state.buf, smods, {})
+        if not mods.vertical and (mods.tab or -1) < 0 then vim.api.nvim_win_set_height(new, 12) end
     end
     vim.cmd.startinsert({ bang = true })
 end

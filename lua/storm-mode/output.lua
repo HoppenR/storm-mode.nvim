@@ -1,5 +1,21 @@
--- Showing Storm's output with `nvim_echo` and `vim.notify`
+-- Showing Storm's output with `nvim_echo` and `vim.notify`, and our windows
 local M = {}
+
+---Show `buf` in a new window as :sbuffer does ('splitbelow', 'splitright'),
+---with the command's modifiers (:vertical, :aboveleft, :tab, ...) if it has
+---any, else `default`
+---@param buf integer
+---@param smods? vim.api.keyset.cmd_mods the command's (`opts.smods`)
+---@param default vim.api.keyset.cmd_mods
+---@return integer win
+---@return vim.api.keyset.cmd_mods mods the modifiers used
+function M.open_window(buf, smods, default)
+    local given = smods ~= nil
+        and ((smods.split or '') ~= '' or smods.vertical or smods.horizontal or (smods.tab or -1) >= 0)
+    local mods = given and smods or default
+    vim.cmd.sbuffer({ args = { tostring(buf) }, mods = mods })
+    return vim.api.nvim_get_current_win(), mods
+end
 
 ---Strip trailing newlines and normalize line endings
 ---@param text string

@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Storm's error messages: parsing them, and Storm's errors as diagnostics
 local Errors = require('storm-mode.errors')
 local Lsp = require('storm-mode.lsp')

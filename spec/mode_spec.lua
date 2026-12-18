@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Storm buffers: the settings of the ftplugins (undone when the filetype
 -- changes); 'indentexpr' and telling Storm where the cursor is while attached
 local Buffer = require('storm-mode.buffer')

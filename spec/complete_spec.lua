@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Completion of names with Storm (also :Storm doc <Tab>), the completion
 -- items for functions, and their documentation (completionItem/resolve)
 local Complete = require('storm-mode.complete')
@@ -77,12 +76,12 @@ describe('name completion', function()
             if message[1] == sym 'documentation' then asked = asked + 1 end
         end
         finally(function() Server.trace = nil end)
-        local client = Lsp.client(bufnr)
+        local client = assert(Lsp.client(bufnr))
         -- Storm lists every instance of Array, some of which it can't look up
         assert.is_true(#item('Array').data.signatures > 1)
         assert.is_not_nil(client:request_sync('completionItem/resolve', item('Array'), 5000, bufnr))
         assert.are.equal(1, asked, 'only the first overload')
-        local resolved = client:request_sync('completionItem/resolve', item('AbstractFnCalled'), 5000, bufnr)
+        local resolved = assert(client:request_sync('completionItem/resolve', item('AbstractFnCalled'), 5000, bufnr))
         assert.matches('AbstractFnCalled', resolved.result.documentation.value)
     end)
 
@@ -95,10 +94,10 @@ describe('name completion', function()
             if message[1] == sym 'complete-name' then asked = asked + 1 end
         end
         finally(function() Server.trace = nil end)
-        local client = Lsp.client(bufnr)
+        local client = assert(Lsp.client(bufnr))
         local params = { textDocument = { uri = vim.uri_from_bufnr(bufnr) }, position = { line = 3, character = 2 } }
         local _, id = client:request('textDocument/completion', params, function() end, bufnr)
-        client:cancel_request(id)
+        client:cancel_request((assert(id)))
         -- Storm answers in order: after a later request, the completion was resumed
         StormTest.storm_text(bufnr)
         assert.are.equal(1, asked, 'only what it had sent before the cancellation')
@@ -136,11 +135,12 @@ describe('completion items for functions', function()
     it('resolve to the documentation of the first overload (completionItem/resolve), the signatures if none', function()
         local shout = StormTest.completion(main, 'shou')[1]
         assert.is_nil(shout.documentation, 'vim.lsp resolves only items without it')
-        local client = Lsp.client(main)
-        local resolved = client:request_sync('completionItem/resolve', shout, StormTest.TIMEOUT_MS, main).result
+        local client = assert(Lsp.client(main))
+        local resolved = assert(client:request_sync('completionItem/resolve', shout, StormTest.TIMEOUT_MS, main)).result
         assert.matches('shout%(core%.Str', resolved.documentation.value)
-        local unknown = vim.tbl_extend('force', shout, { data = { uri = shout.data.uri, signatures = { 'nosuch()' } } })
-        resolved = client:request_sync('completionItem/resolve', unknown, StormTest.TIMEOUT_MS, main).result
+        local data = vim.tbl_extend('force', shout.data --[[@as table]], { signatures = { 'nosuch()' } })
+        local unknown = vim.tbl_extend('force', shout, { data = data })
+        resolved = assert(client:request_sync('completionItem/resolve', unknown, StormTest.TIMEOUT_MS, main)).result
         assert.are.equal('nosuch()', resolved.documentation.value)
     end)
 

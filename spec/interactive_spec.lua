@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Eval, run and reload against Storm, with spec/test_data/demo as package `demo`
 local Interactive = require('storm-mode.interactive')
 local Lsp = require('storm-mode.lsp')

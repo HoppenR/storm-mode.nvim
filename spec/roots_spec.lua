@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter
 -- Project roots (a `.storm/` directory, or a git repository): each has a Storm
 -- of its own, with the root as a package
 local Lsp = require('storm-mode.lsp')
@@ -89,7 +88,7 @@ describe('project roots', function()
 
         it('a project and files without one each get a Storm', function()
             StormTest.start()
-            local project_client, lone_client = Lsp.client(main), Lsp.client(lone)
+            local project_client, lone_client = assert(Lsp.client(main)), assert(Lsp.client(lone))
             assert.are_not.equal(project_client.id, lone_client.id)
             assert.are.equal(vim.fs.normalize(dir), project_client.root_dir)
             assert.is_nil(lone_client.root_dir)

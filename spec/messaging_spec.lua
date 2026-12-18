@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Storm's message format (dotted pairs decode to arrays with a `tail` field)
 local Protocol = require('storm-mode.protocol')
 local sym = Protocol.sym
@@ -53,7 +52,7 @@ describe('messages', function()
         assert.are.same({ nil, simple_bytes }, { decoded, rest })
         assert.is_string(err)
         _, _, err = Protocol.new():decode(bytes('00 00 00 00 07 01 05 00 00 00 63 00'))
-        assert.matches('unknown symbol', err)
+        assert.matches('unknown symbol', (assert(err)))
     end)
 
     it("use Storm's symbol ids, per connection", function()
@@ -62,6 +61,6 @@ describe('messages', function()
         assert.are.equal(bytes('00 00 00 00 07 01 05 00 00 00 42 00'), codec:encode({ sym 'color' }))
         local other = Protocol.new()
         local _, _, err = other:decode(codec:encode({ sym 'color' }))
-        assert.matches('unknown symbol id 66', err)
+        assert.matches('unknown symbol id 66', (assert(err)))
     end)
 end)

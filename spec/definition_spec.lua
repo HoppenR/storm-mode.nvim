@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil
 -- Go to definition (textDocument/definition: <C-]>, vim.lsp.buf.definition) with Storm
 local Lsp = require('storm-mode.lsp')
 

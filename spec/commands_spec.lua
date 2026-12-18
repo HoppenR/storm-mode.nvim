@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- :Storm commands without Storm: they need a buffer attached to Storm, and
 -- never start it themselves
 local Lsp = require('storm-mode.lsp')

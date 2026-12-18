@@ -1,10 +1,6 @@
 -- Starting Storm (lsp/storm.lua's cmd), and requests to the Storm of a buffer
 local M = {}
 
----vim.NIL is userdata
----@diagnostic disable-next-line: duplicate-doc-alias
----@alias vim.NIL userdata
-
 ---The vim.lsp client name
 M.NAME = 'storm'
 
@@ -151,15 +147,12 @@ function M.compiler_args(settings, root_dir)
     for _, inc in ipairs(settings.include) do
         vim.list_extend(args, { '-I', inc.package, vim.fn.fnamemodify(inc.path, ':p') })
     end
-    local known = root_dir == nil
-        or inside(root_dir, settings.root)
-        or vim.iter(settings.include):any(function(inc) return inside(root_dir, inc.path) end)
-    if not known then
-        vim.list_extend(args, {
-            '-I',
-            M.package_name(root_dir --[[@as string]]),
-            vim.fn.fnamemodify(root_dir --[[@as string]], ':p'),
-        })
+    local function known(dir)
+        return inside(dir, settings.root)
+            or vim.iter(settings.include):any(function(inc) return inside(dir, inc.path) end)
+    end
+    if root_dir and not known(root_dir) then
+        vim.list_extend(args, { '-I', M.package_name(root_dir), vim.fn.fnamemodify(root_dir, ':p') })
     end
     table.insert(args, '--server')
     return args

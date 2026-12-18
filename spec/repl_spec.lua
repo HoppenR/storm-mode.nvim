@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch
 -- The REPL buffer (:Storm repl) with Storm
 local Lsp = require('storm-mode.lsp')
 local Repl = require('storm-mode.repl')
@@ -8,13 +7,15 @@ local function wait(cond, ms) return vim.wait(ms or StormTest.TIMEOUT_MS, cond, 
 describe('REPL buffer', function()
     local src, out
 
-    local function lines() return vim.api.nvim_buf_get_lines(Repl.buf(), 0, -1, false) end
+    -- In parentheses: luassert's assert also returns its message and level
+    local function buf() return (assert(Repl.buf())) end
+    local function lines() return vim.api.nvim_buf_get_lines(buf(), 0, -1, false) end
     local function has_line(text)
         return wait(function() return vim.tbl_contains(lines(), text) end)
     end
     ---Type at the prompt and press <CR>
     local function submit(text)
-        vim.api.nvim_set_current_buf(Repl.buf())
+        vim.api.nvim_set_current_buf(buf())
         vim.cmd('stopinsert')
         vim.api.nvim_feedkeys(vim.keycode('A' .. text .. '<CR><Esc>'), 'xt', false)
     end
@@ -29,7 +30,8 @@ describe('REPL buffer', function()
     teardown(function()
         StormTest.stop()
         wait(function() return not Lsp.is_running() end)
-        if Repl.buf() then vim.api.nvim_buf_delete(Repl.buf(), { force = true }) end
+        local repl = Repl.buf()
+        if repl then vim.api.nvim_buf_delete(repl, { force = true }) end
         vim.api.nvim_buf_delete(src, { force = true })
         StormTest.settings({ include = {} })
     end)
@@ -49,7 +51,7 @@ describe('REPL buffer', function()
     end)
 
     it('opens a prompt buffer in a split', function()
-        assert.are.equal('prompt', vim.bo[Repl.buf()].buftype)
+        assert.are.equal('prompt', vim.bo[buf()].buftype)
         assert.are.equal(Repl.buf(), vim.api.nvim_get_current_buf())
         assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(0))
     end)
@@ -68,13 +70,13 @@ describe('REPL buffer', function()
     end)
 
     it('completes Storm names, from the package of the buffer it was opened from', function()
-        assert.are.equal('stormrepl', vim.bo[Repl.buf()].filetype)
-        assert.matches('storm%-mode%.complete', vim.bo[Repl.buf()].omnifunc)
-        assert.matches('^o,', vim.bo[Repl.buf()].complete, "Storm's names first for CTRL-N")
-        vim.api.nvim_set_current_buf(Repl.buf())
+        assert.are.equal('stormrepl', vim.bo[buf()].filetype)
+        assert.matches('storm%-mode%.complete', vim.bo[buf()].omnifunc)
+        assert.matches('^o,', vim.bo[buf()].complete, "Storm's names first for CTRL-N")
+        vim.api.nvim_set_current_buf(buf())
         local words = vim.tbl_map(
             function(item) return item.word end,
-            require('storm-mode.complete').omnifunc(0, 'gre')
+            require('storm-mode.complete').omnifunc(0, 'gre') --[[@as table[] ]]
         )
         assert.are.same({ 'greet' }, words)
     end)
@@ -117,7 +119,7 @@ describe('REPL buffer', function()
         StormTest.stop()
         vim.api.nvim_set_current_buf(src)
         StormTest.start()
-        vim.api.nvim_set_current_buf(Repl.buf())
+        vim.api.nvim_set_current_buf(buf())
         submit('1 + 1')
         assert.is_true(has_line('=> 2'))
         assert.is_true(has_line('-- A new Storm: the REPL started over --'))

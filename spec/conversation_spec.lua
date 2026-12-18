@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, missing-fields
 -- Matching Storm's replies to requests and its text to commands, without Storm
 local Conversation = require('storm-mode.conversation')
 local sym = require('storm-mode.protocol').sym

@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- The server's copy of a document: edits for Storm, and Storm's colors as
 -- semantic tokens (without Storm)
 local Document = require('storm-mode.document')

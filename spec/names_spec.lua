@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, duplicate-set-field, param-type-mismatch
 -- Looking up names as a Basic Storm file sees them (`use` statements), with a
 -- stand-in for Storm
 local Names = require('storm-mode.names')
@@ -115,7 +114,7 @@ describe('names', function()
             if name == 'Url' or name == 'core.io.Url' then return { { name, {}, {}, 'public', '', vim.NIL, {} } } end
             return {}
         end)
-        local docs = Names.docs('Url', { context = '/ctx', prefixes = Names.use_prefixes(bufnr) }, ask)
+        local docs = assert(Names.docs('Url', { context = '/ctx', prefixes = Names.use_prefixes(bufnr) }, ask))
         assert.are.same({ 'Url', 'core.io.Url' }, vim.tbl_map(function(d) return d[1] end, docs))
     end)
 

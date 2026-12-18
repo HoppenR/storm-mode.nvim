@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Indentation as Storm says ('indentexpr', storm/indent)
 local Lsp = require('storm-mode.lsp')
 
@@ -59,17 +58,12 @@ describe('indentation', function()
     end)
 
     it("doesn't ask Storm while typing a : (Neovim's default 'indentkeys')", function()
-        local Buffer = require('storm-mode.buffer')
-        local indentexpr, calls = Buffer.indentexpr, 0
-        Buffer.indentexpr = function(...)
-            calls = calls + 1
-            return indentexpr(...)
-        end
-        finally(function() Buffer.indentexpr = indentexpr end)
+        -- 'indentexpr' calls it through the module table; busted reverts the spy
+        local indentexpr = spy.on(require('storm-mode.buffer'), 'indentexpr')
         -- `:` re-indents only after a C label or case; Storm uses it in names
         vim.api.nvim_win_set_cursor(0, { 2, 0 })
         vim.api.nvim_feedkeys(vim.keycode('Ause core:io; x = a ? b : c<Esc>'), 'xt', false)
-        assert.are.equal(0, calls)
+        assert.spy(indentexpr).was.called(0)
     end)
 
     it('indents a negative level (a label-like `a:`) as 0', function()

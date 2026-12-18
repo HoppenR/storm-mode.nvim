@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Storm's colors as semantic tokens, against a real Storm: after any edits, a
 -- buffer has the colors Storm gives the same text in a newly opened buffer
 local Lsp = require('storm-mode.lsp')

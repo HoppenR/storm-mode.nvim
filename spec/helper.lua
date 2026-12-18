@@ -1,4 +1,3 @@
----@diagnostic disable: duplicate-set-field
 -- Storm for the tests: STORM_COMPILER and STORM_ROOT, or the defaults (see README)
 
 -- busted unloads the modules each spec file loaded. vim.lsp keeps its clients
@@ -35,7 +34,6 @@ vim.lsp.config('storm', {
 ---@field find fun(pattern: string): boolean whether some output matches
 ---@field wait_for fun(pattern: string, ms?: integer): boolean
 
----@diagnostic disable-next-line: lowercase-global
 StormTest = {}
 
 ---Change Storm's settings (`settings.storm` of the vim.lsp config)
@@ -49,7 +47,10 @@ StormTest.TIMEOUT_MS = 15000
 function StormTest.record()
     local rec = { notifications = {}, echoes = {} }
     local orig_notify, orig_echo = vim.notify, vim.api.nvim_echo
+    -- Stubs, restored by rec.restore
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.notify = function(msg, level) table.insert(rec.notifications, { msg = msg, level = level }) end
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.api.nvim_echo = function(chunks, _, opts)
         local text = {}
         for _, chunk in ipairs(chunks) do

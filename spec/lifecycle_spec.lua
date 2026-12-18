@@ -1,11 +1,13 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Starting, restarting and stopping Storm, and Storm crashing, with a Storm buffer
 local Buffer = require('storm-mode.buffer')
 local Lsp = require('storm-mode.lsp')
 
 local function wait(cond, ms) return vim.wait(ms or StormTest.TIMEOUT_MS, cond, 20) end
 ---Kill Storm, as a crash would
-local function crash() vim.uv.kill(Lsp.client().rpc.pid, 'sigkill') end
+local function crash()
+    local server = assert(Lsp.client()).rpc --[[@as storm-mode.server]]
+    vim.uv.kill(server.pid, 'sigkill')
+end
 
 describe('Storm lifecycle', function()
     local bufnr

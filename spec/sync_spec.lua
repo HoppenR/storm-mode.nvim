@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Storm's copy of a buffer follows every kind of edit
 local Server = require('storm-mode.server')
 

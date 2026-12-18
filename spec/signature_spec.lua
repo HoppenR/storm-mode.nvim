@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch
 -- Signature help (textDocument/signatureHelp, i_CTRL-S)
 local Lsp = require('storm-mode.lsp')
 local Signature = require('storm-mode.signature')
@@ -53,7 +52,7 @@ describe('signature help', function()
             { 'f', { { 'a', 'core.Int' } }, returns },
             { 'f', { { 'a', 'core.Int' }, { 'b', 'core.Int' } }, returns },
         }
-        local help = Signature.help('f(1, ', function() return docs end)
+        local help = assert(Signature.help('f(1, ', function() return docs end))
         assert.are.same({ 1, 1 }, { help.activeSignature, help.activeParameter })
         assert.is_nil(Signature.help('x = 1', function() return docs end), 'not in a call')
     end)

@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, duplicate-set-field
 -- :checkhealth storm-mode
 local Health = require('storm-mode.health')
 

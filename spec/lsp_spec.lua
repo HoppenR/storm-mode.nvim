@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- Requests to the Storm of a buffer
 local Lsp = require('storm-mode.lsp')
 
@@ -31,7 +30,9 @@ describe('the client', function()
     end)
 
     it('streams the output of a request as it arrives', function()
-        local chunks, result = {}, nil
+        local chunks = {}
+        ---@type { text: string }?
+        local result
         Lsp.request(
             bufnr,
             'storm/eval',
@@ -41,6 +42,6 @@ describe('the client', function()
         )
         assert.is_true(wait(function() return result ~= nil end))
         assert.are.equal('streamed\n', table.concat(chunks))
-        assert.are.equal('streamed\n', result.text)
+        assert.are.equal('streamed\n', assert(result).text)
     end)
 end)

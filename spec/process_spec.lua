@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global, undefined-field, need-check-nil, param-type-mismatch, missing-parameter, duplicate-set-field, missing-fields
 -- The Storm process's output and exit, with a shell script in place of Storm
 local Lsp = require('storm-mode.lsp')
 

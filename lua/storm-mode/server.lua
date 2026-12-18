@@ -465,6 +465,7 @@ function M.cmd(argv)
                         hoverProvider = true,
                         signatureHelpProvider = { triggerCharacters = { '(', ',' } },
                         definitionProvider = true,
+                        codeActionProvider = true,
                         -- Pulled after every change
                         diagnosticProvider = { interFileDependencies = false, workspaceDiagnostics = false },
                     },
@@ -676,6 +677,28 @@ function M.cmd(argv)
                     dispatchers.server_request('workspace/diagnostic/refresh', {})
                     reply(nil, { text = text })
                 end)
+            end,
+            -- :Storm commands as code actions, run by the client's `storm` command
+            -- (lsp/storm.lua)
+            ['textDocument/codeAction'] = function(params, reply)
+                if not document(params) then return reply(nil, {}) end
+                local actions = {}
+                local function action(title, args, range)
+                    local command = { title = title, command = 'storm', arguments = { { args = args, range = range } } }
+                    table.insert(actions, { title = title, command = command })
+                end
+                if vim.endswith(params.textDocument.uri, '.bs') then
+                    local from, to = params.range.start, params.range['end']
+                    if from.line ~= to.line or from.character ~= to.character then
+                        -- A selection ending at a line's start ends on the line before
+                        local last = (to.character == 0 and to.line > from.line) and to.line or to.line + 1
+                        action('Evaluate the selection', { 'eval' }, { from.line + 1, last })
+                    end
+                    action('Run the function at the cursor', { 'run', 'cursor' })
+                    action("Run the file's functions", { 'run' })
+                end
+                action('Reload the file', { 'reload' })
+                reply(nil, actions)
             end,
             ['storm/repls'] = function(_, reply, ask)
                 local names = ask({ sym 'repl-available' }) or {}

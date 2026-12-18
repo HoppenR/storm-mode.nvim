@@ -132,6 +132,12 @@ Definition  |CTRL-]| and |vim.lsp.buf.definition()|. Storm's C++ definitions
                                                           *storm-mode.signature*
 Signatures  |i_CTRL-S|.
 
+                                                       *storm-mode.code-actions*
+Code actions
+            |vim.lsp.buf.code_action()| (|gra|) offers `:Storm` commands: in
+            .bs files, evaluate the selection, run the function at the cursor
+            or the file's functions; in both, reload the file.
+
                                                                *storm-mode.repl*
 REPL        `:Storm repl`: type an expression and press <CR> to evaluate it.
             <Up> and <Down> recall inputs. It uses the Storm and package of
@@ -161,7 +167,8 @@ used meanwhile (also the syntax check after an edit).
 ==============================================================================
 Keymaps                                                    *storm-mode.mappings*
 
-storm-mode maps no keys by itself. Neovim's LSP keys work (|lsp-defaults|).
+storm-mode maps no keys by itself. Neovim's LSP keys work (|lsp-defaults|),
+and |gra| offers the commands for the cursor (|storm-mode.code-actions|).
 Set your own when Storm attaches (|LspAttach|): >lua
     vim.api.nvim_create_autocmd('LspAttach', {
         callback = function(ev)

@@ -144,6 +144,40 @@ describe('interactive compilation', function()
         end))
     end)
 
+    it('offers :Storm commands as code actions, which run them', function()
+        local client = assert(Lsp.client(bufnr))
+        local function titles(from, to)
+            local params = {
+                textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+                range = { start = from, ['end'] = to or from },
+                context = { diagnostics = {} },
+            }
+            local actions = assert(client:request_sync('textDocument/codeAction', params, 5000, bufnr)).result
+            return vim.tbl_map(function(a) return a.title end, actions)
+        end
+        local at = { line = ANSWER_LINE - 1, character = 4 }
+        local run_and_reload = { 'Run the function at the cursor', "Run the file's functions", 'Reload the file' }
+        assert.are.same(run_and_reload, titles(at))
+        local selected = titles(at, { line = ANSWER_LINE - 1, character = 10 })
+        assert.are.same({ 'Evaluate the selection', unpack(run_and_reload) }, selected)
+
+        -- As the default gra does, with a filter and apply
+        local function apply(title)
+            vim.lsp.buf.code_action({ apply = true, filter = function(a) return a.title == title end })
+        end
+        vim.api.nvim_win_set_cursor(0, { 2, 4 }) -- in greet()
+        apply('Run the function at the cursor')
+        assert.is_true(out.wait_for('=> <void>'), out.text())
+        vim.api.nvim_win_set_cursor(0, { ANSWER_LINE, 4 })
+        vim.api.nvim_feedkeys(vim.keycode('v5l<Esc>'), 'x', false) -- "40 + 2"
+        vim.lsp.buf.code_action({
+            apply = true,
+            range = { start = { ANSWER_LINE, 4 }, ['end'] = { ANSWER_LINE, 9 } },
+            filter = function(a) return a.title == 'Evaluate the selection' end,
+        })
+        assert.is_true(out.wait_for('=> 42'), out.text())
+    end)
+
     it(':Storm run shows the results and output of all functions as they arrive', function()
         vim.cmd.Storm({ 'run' })
         -- On failure, show what did arrive

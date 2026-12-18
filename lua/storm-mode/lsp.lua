@@ -176,6 +176,19 @@ function M.on_output(_, params)
     if on_text then on_text(params.text) end
 end
 
+---The `storm` command (lsp/storm.lua) of Storm's code actions: `:Storm` with
+---their arguments (and range), in a window of the buffer they were offered for
+---@param command lsp.Command
+---@param ctx {bufnr: integer}
+function M.storm_command(command, ctx)
+    local storm = (command.arguments or {})[1] --[[@as {args: string[], range?: integer[]}?]]
+    if not storm then return end
+    local win = vim.api.nvim_get_current_buf() == ctx.bufnr and vim.api.nvim_get_current_win()
+        or vim.fn.bufwinid(ctx.bufnr)
+    if win == -1 then return end
+    vim.api.nvim_win_call(win, function() vim.cmd({ cmd = 'Storm', args = storm.args, range = storm.range }) end)
+end
+
 ---Whether a buffer has one of Storm's filetypes (`filetypes` of the config)
 ---@param bufnr integer
 ---@return boolean

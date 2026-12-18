@@ -19,7 +19,8 @@ built into the [Storm](https://storm-lang.org/) compiler, for Basic Storm
 - hover documentation (`K`), and `:Storm doc` with links to follow
 - go to definition (`<C-]>`) and signature help (`<C-s>`), with Neovim's
   LSP keys
-- evaluating, running and reloading code in Storm, and a REPL
+- evaluating, running and reloading code in Storm, also as code actions
+  (`gra`), and a REPL
 - automatic project detection
 
 ## - Requirements - :memo:

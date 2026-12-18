@@ -3,6 +3,57 @@ local M = {}
 
 local Lsp = require('storm-mode.lsp')
 
+---Problems in the `settings` of the config: unknown keys (with a typo, the
+---default is used without a word) and wrong types
+---@param settings table `settings` of the vim.lsp config
+---@return string[] problems
+---@return boolean usable whether the paths can be checked
+function M.settings_problems(settings)
+    local problems, usable = {}, true
+    local function validate(name, value, type_name, optional)
+        local ok, err = pcall(vim.validate, name, value, type_name, optional)
+        if not ok then
+            table.insert(problems, err)
+            usable = false
+        end
+        return ok
+    end
+    -- vim.validate checks only the keys it's given
+    local function unknown(name, t, known)
+        for key in pairs(t) do
+            if not vim.list_contains(known, key) then
+                table.insert(problems, 'unknown setting ' .. name .. '.' .. key)
+            end
+        end
+    end
+
+    unknown('settings', settings, { 'storm' })
+    local storm = settings.storm or {}
+    unknown('settings.storm', storm, { 'compiler', 'root', 'include' })
+    validate('settings.storm.compiler', storm.compiler, 'string', true)
+    validate('settings.storm.root', storm.root, 'string', true)
+    if not validate('settings.storm.include', storm.include, 'table', true) or not storm.include then
+        return problems, usable
+    end
+    if not vim.islist(storm.include) then
+        table.insert(problems, 'settings.storm.include: expected a list of { path = ..., package = ... }')
+        return problems, false
+    end
+    for i, inc in ipairs(storm.include) do
+        local name = ('settings.storm.include[%d]'):format(i)
+        if validate(name, inc, 'table') then
+            unknown(name, inc, { 'path', 'package' })
+            validate(name .. '.package', inc.package, 'string')
+            if
+                validate(name .. '.path', inc.path, 'string') and not vim.startswith(vim.fs.normalize(inc.path), '/')
+            then
+                table.insert(problems, name .. '.path is relative to the working directory: ' .. inc.path)
+            end
+        end
+    end
+    return problems, usable
+end
+
 ---@param settings storm-mode.settings
 ---@return boolean
 local function check_paths(settings)
@@ -37,8 +88,14 @@ function M.check()
     if vim.fn.exists(':Storm') ~= 2 then vim.health.error('The plugin is not loaded (no :Storm command)') end
 
     vim.health.start('Settings')
+    local problems, usable = M.settings_problems(vim.lsp.config[Lsp.NAME].settings or {})
+    for _, problem in ipairs(problems) do
+        vim.health.warn(problem, 'see :help storm-mode.config')
+    end
     local settings = Lsp.settings()
-    if check_paths(settings) then vim.health.ok('compiler: ' .. settings.compiler .. ', root: ' .. settings.root) end
+    if usable and check_paths(settings) then
+        vim.health.ok('compiler: ' .. settings.compiler .. ', root: ' .. settings.root)
+    end
 
     vim.health.start('Storm')
     local bs = vim.filetype.match({ filename = 'x.bs' })

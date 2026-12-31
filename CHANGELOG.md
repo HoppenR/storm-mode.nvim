@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.3.0](https://github.com/HoppenR/storm-mode.nvim/compare/v4.2.0...v4.3.0) (2026-12-31)
+
+
+### Features
+
+* :Storm commands as LSP code actions ([7acd8f5](https://github.com/HoppenR/storm-mode.nvim/commit/7acd8f588319699ed2a44723bf9480b2a377ff2e))
+* **health:** report unknown and misspelled settings ([749a85d](https://github.com/HoppenR/storm-mode.nvim/commit/749a85d328165b82888c18e940696c807218d002))
+* opened windows respect command modifiers ([3df0a0e](https://github.com/HoppenR/storm-mode.nvim/commit/3df0a0e4194eeec4b80f5b5bef83be70d93272ee))
+
 ## [4.2.0](https://github.com/HoppenR/storm-mode.nvim/compare/v4.1.0...v4.2.0) (2026-12-18)
 
 
